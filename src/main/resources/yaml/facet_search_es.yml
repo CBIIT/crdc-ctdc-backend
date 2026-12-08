@@ -38,6 +38,7 @@ queries:
       - name: numberOfStudies
         index:
           - widgets_facets_counts
+          - tab_data_files
         filter:
           type: aggregation
           selectedField: study_short_name
