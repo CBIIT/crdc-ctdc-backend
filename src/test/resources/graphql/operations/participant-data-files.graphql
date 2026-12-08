@@ -20,6 +20,8 @@ query participantDataFiles(
   $therapy_string: [String]
   $therapy_category: [String]
   $therapy_type: [String]
+  $therapy_dose_units: [String]
+  $therapy_frequency: [String]
   $best_response_to_therapy: [String]
   $current_response_to_therapy: [String]
   $anatomical_collection_site: [String]
@@ -56,6 +58,8 @@ query participantDataFiles(
     therapy_string: $therapy_string
     therapy_category: $therapy_category
     therapy_type: $therapy_type
+    therapy_dose_units: $therapy_dose_units
+    therapy_frequency: $therapy_frequency
     best_response_to_therapy: $best_response_to_therapy
     current_response_to_therapy: $current_response_to_therapy
     anatomical_collection_site: $anatomical_collection_site

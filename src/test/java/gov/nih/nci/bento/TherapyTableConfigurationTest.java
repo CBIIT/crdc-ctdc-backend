@@ -5,11 +5,15 @@ import gov.nih.nci.bento.service.ESService;
 import gov.nih.nci.bento_ri.model.PrivateESDataFetcher;
 import graphql.ExecutionInput;
 import graphql.GraphQL;
+import graphql.language.Field;
 import graphql.language.FieldDefinition;
 import graphql.language.InputValueDefinition;
 import graphql.language.ListType;
 import graphql.language.ObjectTypeDefinition;
+import graphql.language.OperationDefinition;
 import graphql.language.TypeName;
+import graphql.language.VariableReference;
+import graphql.parser.Parser;
 import graphql.schema.idl.RuntimeWiring;
 import graphql.schema.idl.SchemaGenerator;
 import graphql.schema.idl.SchemaParser;
@@ -200,6 +204,35 @@ public class TherapyTableConfigurationTest {
                         indexName + "." + name);
                 assertTrue(cypher.matches("(?s).*(AS " + name + "\\b|[\\s,]" + name + "[\\s,]).*"),
                         indexName + " cypher must return " + name);
+            }
+        }
+    }
+
+    @Test
+    public void specimenAndFileOperationsForwardTherapyDoseFilters() throws Exception {
+        ObjectTypeDefinition query = schema().getType("QueryType", ObjectTypeDefinition.class).orElseThrow();
+        Map<String, String> operations = Map.of(
+                "biospecimenOverview", "biospecimen-overview.graphql",
+                "fileOverview", "file-overview.graphql",
+                "participant_data_files", "participant-data-files.graphql");
+        for (Map.Entry<String, String> entry : operations.entrySet()) {
+            FieldDefinition queryField = field(query, entry.getKey());
+            String operation;
+            try (InputStream in = getClass().getClassLoader().getResourceAsStream("graphql/operations/" + entry.getValue())) {
+                assertNotNull(in, entry.getValue() + " is missing");
+                operation = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            OperationDefinition definition = (OperationDefinition) new Parser().parseDocument(operation).getDefinitions().get(0);
+            Field selection = (Field) definition.getSelectionSet().getSelections().get(0);
+            assertEquals(entry.getKey(), selection.getName());
+            for (String name : List.of("therapy_dose_units", "therapy_frequency")) {
+                InputValueDefinition argument = queryField.getInputValueDefinitions().stream()
+                        .filter(value -> name.equals(value.getName())).findFirst()
+                        .orElseThrow(() -> new AssertionError(entry.getKey() + "." + name + " is missing"));
+                assertEquals("String", ((TypeName) ((ListType) argument.getType()).getType()).getName(), name);
+                var forwarded = selection.getArguments().stream().filter(value -> name.equals(value.getName()))
+                        .findFirst().orElseThrow(() -> new AssertionError(entry.getValue() + " must forward " + name));
+                assertEquals(name, ((VariableReference) forwarded.getValue()).getName());
             }
         }
     }
@@ -441,7 +474,7 @@ public class TherapyTableConfigurationTest {
         GraphQL graphQL = GraphQL.newGraphQL(new SchemaGenerator()
                 .makeExecutableSchema(schema(), RuntimeWiring.newRuntimeWiring().build())).build();
         for (String file : List.of("search.graphql", "therapy-overview.graphql", "therapy-data-files.graphql",
-                "participant-data-files.graphql")) {
+                "participant-data-files.graphql", "biospecimen-overview.graphql", "file-overview.graphql")) {
             String operation;
             try (InputStream in = getClass().getClassLoader().getResourceAsStream("graphql/operations/" + file)) {
                 assertNotNull(in, file + " is missing");
