@@ -18,6 +18,8 @@ query fileOverview(
   $therapy_category: [String]
   $best_response_to_therapy: [String]
   $therapy_type: [String]
+  $therapy_dose_units: [String]
+  $therapy_frequency: [String]
   $current_response_to_therapy: [String]
   $anatomical_collection_site: [String]
   $specimen_type: [String]
@@ -51,6 +53,8 @@ query fileOverview(
     therapy_category: $therapy_category
     best_response_to_therapy: $best_response_to_therapy
     therapy_type: $therapy_type
+    therapy_dose_units: $therapy_dose_units
+    therapy_frequency: $therapy_frequency
     current_response_to_therapy: $current_response_to_therapy
     anatomical_collection_site: $anatomical_collection_site
     specimen_type: $specimen_type
