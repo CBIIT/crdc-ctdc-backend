@@ -654,9 +654,9 @@ Indices:
           WHEN size(names) > 0 THEN apoc.text.join(apoc.coll.sort(names), '|')
           ELSE null
         END AS therapy_string,
-        apoc.coll.toSet(responses) AS best_response_to_therapy,
+        apoc.coll.sort(apoc.coll.toSet(responses)) AS best_response_to_therapy,
         apoc.coll.toSet(current_responses) AS current_response_to_therapy,
-        apoc.coll.toSet(categories) AS therapy_category,
+        apoc.coll.sort(apoc.coll.toSet(categories)) AS therapy_category,
         apoc.coll.toSet(types) AS therapy_type
       }
 
@@ -942,9 +942,9 @@ Indices:
         therapy_categories AS cleaned_categories,
         therapy_types AS cleaned_types
         RETURN cleaned_tt AS therapy,
-          cleaned_responses AS best_response_to_therapy,
+          apoc.coll.sort(cleaned_responses) AS best_response_to_therapy,
           cleaned_current_responses AS current_response_to_therapy,
-          cleaned_categories AS therapy_category,
+          apoc.coll.sort(cleaned_categories) AS therapy_category,
           cleaned_types AS therapy_type,
           CASE
             WHEN size(cleaned_tt) > 0 THEN apoc.text.join(apoc.coll.sort(cleaned_tt), '|')
@@ -1250,9 +1250,9 @@ Indices:
         WITH apoc.coll.toSet(ts) AS dedup, apoc.coll.toSet(responses) AS best_responses, apoc.coll.toSet(current_responses) AS current_responses_set, apoc.coll.toSet(categories) AS therapy_categories, apoc.coll.toSet(types) AS therapy_types
         RETURN
           dedup                                                      AS therapy,
-          best_responses                                             AS best_response_to_therapy,
+          apoc.coll.sort(best_responses)                              AS best_response_to_therapy,
           current_responses_set                                      AS current_response_to_therapy,
-          therapy_categories                                         AS therapy_category,
+          apoc.coll.sort(therapy_categories)                          AS therapy_category,
           therapy_types                                              AS therapy_type,
           apoc.text.join(apoc.coll.sort(dedup), '|')                 AS therapy_string
       }
@@ -1649,9 +1649,9 @@ Indices:
             ELSE tt_raw
           END                                                  AS therapy_raw,
           tt_strings                                           AS therapy_string,
-          tt_categories                                        AS therapy_category,
+          apoc.coll.sort(tt_categories)                         AS therapy_category,
           tt_types                                             AS therapy_type,
-          tt_best_responses                                     AS best_response_to_therapy,
+          apoc.coll.sort(tt_best_responses)                      AS best_response_to_therapy,
           tt_current_responses                                  AS current_response_to_therapy
       }
 
@@ -2037,9 +2037,9 @@ Indices:
 
         carcinogen_exposure,
         therapy_raw                                            AS therapy_name,
-        therapy_category,
+        apoc.coll.sort(therapy_category) AS therapy_category,
         therapy_type,
-        best_response_to_therapy,
+        apoc.coll.sort(best_response_to_therapy) AS best_response_to_therapy,
         current_response_to_therapy,
         therapy_string                                         AS therapy_string,
 
@@ -2237,10 +2237,10 @@ Indices:
 
         carcinogen_exposure                         AS carcinogen_exposure,
         therapy                                     AS therapy_name,
-        therapy_category                            AS therapy_category,
+        apoc.coll.sort(therapy_category)             AS therapy_category,
         therapy_string                              AS therapy_string,
         therapy_type                                AS therapy_type,
-        best_response_to_therapy                    AS best_response_to_therapy,
+        apoc.coll.sort(best_response_to_therapy)     AS best_response_to_therapy,
         current_response_to_therapy                 AS current_response_to_therapy,
 
         CASE WHEN spec.anatomical_collection_site IS NOT NULL
@@ -2569,9 +2569,9 @@ Indices:
         demo.age_at_enrollment AS age_at_enrollment,
         CASE WHEN exp IS NOT NULL AND exp.carcinogen_exposure IS NOT NULL THEN [exp.carcinogen_exposure] ELSE [] END AS carcinogen_exposure,
         therapy_raw AS therapy_name,
-        therapy_category AS therapy_category,
+        apoc.coll.sort(therapy_category) AS therapy_category,
         therapy_type AS therapy_type,
-        best_response_to_therapy AS best_response_to_therapy,
+        apoc.coll.sort(best_response_to_therapy) AS best_response_to_therapy,
         current_response_to_therapy AS current_response_to_therapy,
         therapy_string AS therapy_string,
         CASE WHEN spec IS NOT NULL THEN [
@@ -2791,15 +2791,15 @@ Indices:
       }) as therapy,
       COLLECT(DISTINCT target.therapy_record_id) as therapy_record_id,
       COLLECT(DISTINCT trim(toString(target.therapy_name))) as therapy_name,
-      apoc.coll.toSet([r IN COLLECT(target.best_response_to_therapy)
-        WHERE r IS NOT NULL AND trim(toString(r)) <> '' | trim(toString(r))]) as best_response_to_therapy,
+      apoc.coll.sort(apoc.coll.toSet([r IN COLLECT(target.best_response_to_therapy)
+        WHERE r IS NOT NULL AND trim(toString(r)) <> '' | trim(toString(r))])) as best_response_to_therapy,
       COLLECT(DISTINCT array) as therapy_string,
       apoc.coll.toSet([s IN COLLECT(target.current_response_to_therapy)
         WHERE s IS NOT NULL AND trim(toString(s)) <> '' | trim(toString(s))]) as current_response_to_therapy,
       apoc.coll.toSet([t IN COLLECT(target.therapy_type)
         WHERE t IS NOT NULL AND trim(toString(t)) <> '' | trim(toString(t))]) as therapy_type,
-      apoc.coll.toSet([c IN COLLECT(target.therapy_category)
-        WHERE c IS NOT NULL AND trim(toString(c)) <> '' | trim(toString(c))]) as therapy_category,
+      apoc.coll.sort(apoc.coll.toSet([c IN COLLECT(target.therapy_category)
+        WHERE c IS NOT NULL AND trim(toString(c)) <> '' | trim(toString(c))])) as therapy_category,
       COLLECT(DISTINCT CASE WHEN spec.anatomical_collection_site IS NOT NULL
         THEN apoc.text.capitalizeAll(toLower(spec.anatomical_collection_site))
         ELSE null

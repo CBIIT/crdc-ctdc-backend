@@ -68,9 +68,13 @@ public class ClinicalTrialDataTherapyCategoryRegressionTest {
                 "therapy_type", "t",
                 "therapy_category", "c").entrySet()) {
             String variable = field.getValue();
-            assertTrue(query.contains("apoc.coll.toSet([" + variable + " IN COLLECT(target." + field.getKey()
+            String projection = "apoc.coll.toSet([" + variable + " IN COLLECT(target." + field.getKey()
                     + ") WHERE " + variable + " IS NOT NULL AND trim(toString(" + variable + ")) <> ''"
-                    + " | trim(toString(" + variable + "))]) as " + field.getKey()),
+                    + " | trim(toString(" + variable + "))])";
+            if (Set.of("therapy_category", "best_response_to_therapy").contains(field.getKey())) {
+                projection = "apoc.coll.sort(" + projection + ")";
+            }
+            assertTrue(query.contains(projection + " as " + field.getKey()),
                     "Therapy counts must trim and deduplicate nonblank " + field.getKey() + " values");
         }
     }
@@ -182,8 +186,8 @@ public class ClinicalTrialDataTherapyCategoryRegressionTest {
                 "study_file_overview should collect current_response_to_therapy values");
         assertTrue(studyFileOverviewBlock.contains("therapy_type AS therapy_type"),
                 "study_file_overview should return therapy_type values");
-        assertTrue(studyFileOverviewBlock.contains("best_response_to_therapy AS best_response_to_therapy"),
-                "study_file_overview should return best_response_to_therapy values");
+        assertTrue(studyFileOverviewBlock.contains("apoc.coll.sort(best_response_to_therapy) AS best_response_to_therapy"),
+                "study_file_overview should return alphabetized best_response_to_therapy values");
         assertTrue(studyFileOverviewBlock.contains("current_response_to_therapy AS current_response_to_therapy"),
                 "study_file_overview should return current_response_to_therapy values");
     }
