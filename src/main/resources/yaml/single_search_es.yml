@@ -142,6 +142,7 @@ queries:
     filter:
       type: pagination
       defaultSortField: data_file_name
+      secondSortField: data_file_uuid
       alternativeSortField:
         specimen_record_id: specimen_record_id
         participant_id: participant_id
