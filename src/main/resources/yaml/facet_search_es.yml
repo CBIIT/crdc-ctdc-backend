@@ -44,6 +44,15 @@ queries:
         result:
           type: int
           method: count_bucket_keys
+      - name: numberOfPrograms
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: program_short_name
+        result:
+          type: int
+          method: count_bucket_keys
       - name: numberOfParticipants
         index:
           - widgets_facets_counts
@@ -62,12 +71,12 @@ queries:
         result:
           type: int
           method: count_bucket_keys
-      - name: numberOfTargetedTherapies
+      - name: numberOfTherapies
         index:
           - therapy_count
         filter:
           type: aggregation
-          selectedField: targeted_therapy
+          selectedField: therapy_name
         result:
           type: int
           method: count_bucket_keys
@@ -268,46 +277,114 @@ queries:
           ignoreSelectedField: true
         result:
           type: group_count
-      - name: participantCountByTargetedTherapy
+      - name: participantCountByTherapy
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy
+          selectedField: therapy_name
         result:
           type: group_count
-      - name: filterParticipantCountByTargetedTherapy
+      - name: filterParticipantCountByTherapy
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy
+          selectedField: therapy_name
           ignoreSelectedField: true
         result:
           type: group_count
-      - name: participantCountBySingleTargetedTherapyCombination
+      - name: participantCountByTherapyCategory
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy_string
+          selectedField: therapy_category
         result:
           type: group_count
-      - name: filterParticipantCountBySingleTargetedTherapyCombination
+      - name: filterParticipantCountByTherapyCategory
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy_string
+          selectedField: therapy_category
           ignoreSelectedField: true
         result:
           type: group_count
-      - name: participantCountBySingleTargetedTherapyCombinationForFacet
+      - name: participantCountByTherapyType
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy_string
+          selectedField: therapy_type
+        result:
+          type: group_count
+      - name: filterParticipantCountByTherapyType
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: therapy_type
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: participantCountByBestResponseToTherapy
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: best_response_to_therapy
+        result:
+          type: group_count
+      - name: filterParticipantCountByBestResponseToTherapy
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: best_response_to_therapy
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: participantCountByCurrentResponseToTherapy
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: current_response_to_therapy
+        result:
+          type: group_count
+      - name: filterParticipantCountByCurrentResponseToTherapy
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: current_response_to_therapy
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: participantCountBySingleTherapyCombination
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: therapy_string
+        result:
+          type: group_count
+      - name: filterParticipantCountBySingleTherapyCombination
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: therapy_string
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: participantCountBySingleTherapyCombinationForFacet
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: therapy_string
         result:
           type: group_count
       - name: participantCountByStudyShortName
@@ -327,12 +404,46 @@ queries:
           ignoreSelectedField: true
         result:
           type: group_count
-      - name: filterParticipantCountBySingleTargetedTherapyCombinationForFacet
+      - name: participantCountByProgramName
         index:
           - widgets_facets_counts
         filter:
           type: aggregation
-          selectedField: targeted_therapy_string
+          selectedField: program_name
+        result:
+          type: group_count
+      - name: filterParticipantCountByProgramName
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: program_name
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: participantCountByProgramShortName
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: program_short_name
+        result:
+          type: group_count
+      - name: filterParticipantCountByProgramShortName
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: program_short_name
+          ignoreSelectedField: true
+        result:
+          type: group_count
+      - name: filterParticipantCountBySingleTherapyCombinationForFacet
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: therapy_string
           ignoreSelectedField: true
         result:
           type: group_count

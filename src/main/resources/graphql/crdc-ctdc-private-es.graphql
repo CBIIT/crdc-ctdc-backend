@@ -49,10 +49,16 @@ type GS_Study {
 type GS_participant {
   type: String
   study_short_name: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   ctep_disease_term: String
   sex: String
-  race: String
-  targeted_therapy: String
+  race: [String]
+  therapy_name: String
   ethnicity: String
   participant_id: String
   stage_of_disease: String
@@ -62,6 +68,12 @@ type GS_participant {
 type GS_Biospecimen {
   type: String
   study_short_name: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   specimen_record_id: String
   specimen_id: String
   participant_id: String
@@ -110,8 +122,7 @@ type Participant {
   demographic: Demographic
   exposure: [Exposure]
   diagnosis: [Diagnosis]
-  targeted_therapy: [TargetedTherapy]
-  non_targeted_therapy: [NonTargetedTherapy]
+  therapy: [Therapy]
   surgery: [Surgery]
   radiotherapy: [Radiotherapy]
   participant_status: ParticipantStatus
@@ -121,7 +132,7 @@ type Participant {
 type Demographic {
   demographic_record_id: String
   age_at_enrollment: Float
-  race: String
+  race: [String]
   ethnicity: String
   sex: String
   height: Float
@@ -140,15 +151,18 @@ type Exposure {
   carcinogen_exposure: String
 }
 
-type TargetedTherapy {
-  targeted_therapy_record_id: String
-  targeted_therapy: String
-  targeted_therapy_dose: String
-  targeted_therapy_dose_units: String
-  targeted_therapy_frequency: String
-  targeted_therapy_start_date: Int
-  targeted_therapy_end_date: Int
-  best_response_to_targeted_therapy: String
+type Therapy {
+  therapy_record_id: String
+  therapy_name: String
+  therapy_dose: String
+  therapy_dose_units: String
+  therapy_frequency: String
+  therapy_start_date: Int
+  therapy_end_date: Int
+  therapy_category: String
+  therapy_type: String
+  best_response_to_therapy: String
+  current_response_to_therapy: String
 }
 
 type NonTargetedTherapy {
@@ -297,6 +311,12 @@ type StudyFileOverviewInfo {
   study_short_name: String
   study_id: String
   study_accession: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   anatomical_collection_site: String
   specimen_type: String
   tissue_category: String
@@ -324,12 +344,16 @@ type StudyFileOverviewInfo {
   meddra_disease_code: String
   histology: String
   sex: String
-  race: String
+  race: [String]
   ethnicity: String
   age_at_enrollment: String
   carcinogen_exposure: [String]
-  targeted_therapy: [String]
-  targeted_therapy_string: String
+  therapy_name: [String]
+  therapy_category: [String]
+  therapy_type: [String]
+  best_response_to_therapy: [String]
+  current_response_to_therapy: [String]
+  therapy_string: String
   biospecimen_info: [StudyFileOverviewBiospecimenInfo]
   file_info: [StudyFileOverviewFileInfo]
 }
@@ -426,10 +450,17 @@ type ParticipantOverview {
   study_id: String
   study_accession: String
   study_short_name: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   study_name: String
   study_type: String
   study_description: String
-  best_response_to_targeted_therapy: String
+  best_response_to_therapy: [String]
+  current_response_to_therapy: [String]
   surgical_procedure: String
   surgical_procedure_anatomical_location: String
   surgical_procedure_date: String
@@ -446,11 +477,13 @@ type ParticipantOverview {
   survival_status: String
   age_at_enrollment: Float
   sex: String
-  race: String
+  race: [String]
   ethnicity: String
   carcinogen_exposure: String
-  targeted_therapy: String
-  targeted_therapy_string: String
+  therapy_name: [String]
+  therapy_string: String
+  therapy_category: [String]
+  therapy_type: [String]
   specimen_id: String
   anatomical_collection_site: String
   parent_specimen_id: String
@@ -458,7 +491,7 @@ type ParticipantOverview {
   tissue_category: String
   assessment_timepoint: String
 
-  data_file_uuid: String
+  data_file_uuid: [String]
   data_files: [DataFile] # For Adding Files into Cart
 }
 type ClinicalDiagnosis {
@@ -496,7 +529,7 @@ type ClinicalDemographic {
   height_unit: String
   ncbi_taxonomy_id: String
   ncbi_taxonomy_name: String
-  race: String
+  race: [String]
   sex: String
   uuid: String
   weight: String
@@ -541,12 +574,30 @@ type ClinicalSpecimen {
   tissue_category: String
 }
 
-type ClinicalTargetedTherapy {
+type ClinicalTherapy {
   participant_ids: String
-  targeted_therapy: String
-  targeted_therapy_dose: String
-  targeted_therapy_frequency: String
-  targeted_therapy_record_id: String
+  therapy_name: String
+  therapy_category: String
+  therapy_type: String
+  best_response_to_therapy: String
+  course_number: String
+  current_response_to_therapy: String
+  date_of_best_response_to_therapy: String
+  date_of_current_response_to_therapy: String
+  dose_changes_delays: String
+  dose_changes_delays_description: String
+  number_of_doses: String
+  off_treatment: String
+  off_treatment_reason: String
+  planned_dose: String
+  planned_dose_units: String
+  therapy_description: String
+  therapy_dose: String
+  therapy_dose_units: String
+  therapy_frequency: String
+  therapy_start_date: String
+  therapy_end_date: String
+  therapy_record_id: String
 }
 
 type ClinicalNonTargetedTherapy {
@@ -605,9 +656,9 @@ type ClinicalTrialData {
   study_short_name: String
   study_id: String
   study_accession: String
-  targetedTherapyNodeData: [ClinicalTargetedTherapy]
-  targetedTherapyNodeCount: Int
-  targetedTherapyParticipantCount: Int
+  therapyNodeData: [ClinicalTherapy]
+  therapyNodeCount: Int
+  therapyParticipantCount: Int
   nonTargetedTherapyNodeData: [ClinicalNonTargetedTherapy]
   nonTargetedTherapyNodeCount: Int
   nonTargetedTherapyParticipantCount: Int
@@ -624,6 +675,12 @@ type BiospecimenOverview {
   study_short_name: String
   study_id: String
   study_accession: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   ctep_disease_term: String
   primary_diagnosis_disease_group: String
   stage_of_disease: String
@@ -633,18 +690,18 @@ type BiospecimenOverview {
   anatomical_collection_site: String
   specimen_type: String
   sex: String
-  race: String
+  race: [String]
   specimen_category: String
   tumor_grade: String
   survival_status: String
-  targeted_therapy: String
+  therapy_name: String
   surgical_procedure: String
   age_at_enrollment: String
   tissue_category: String
   assessment_timepoint: String
   data_file_uuid: [String] # For Adding Files into Cart
   data_files: [DataFile]
-  targeted_therapy_string: String
+  therapy_string: String
 }
 
 # Cart
@@ -671,12 +728,12 @@ type FileOverview {
   tumor_grade: String
   survival_status: String
   sex: String
-  race: String
+  race: [String]
   ethnicity: String
   age_at_enrollment: String
   carcinogen_exposure: String
-  targeted_therapy: String
-  targeted_therapy_string: String
+  therapy_name: String
+  therapy_string: String
   anatomical_collection_site: String
   specimen_type: String
   tissue_category: String
@@ -686,6 +743,12 @@ type FileOverview {
   study_id: String
   study_short_name: String
   study_accession: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
 }
 
 type FileParticipant {
@@ -693,6 +756,12 @@ type FileParticipant {
   study_short_name: String
   study_id: String
   study_accession: String
+  program_name: [String]
+  program_short_name: [String]
+  crdc_id: [String]
+  program_short_description: [String]
+  program_external_url: [String]
+  program_full_description: [String]
   data_file_name: String
   data_file_format: String
   data_file_type: String
@@ -711,9 +780,10 @@ type SearchResult {
   racesAndEthnicities: [ProgramArms]
   timepointsAndBiospecimensTypes: [ProgramArms]
   numberOfStudies: Int
+  numberOfPrograms: Int
   numberOfParticipants: Int
   numberOfDiagnoses: Int
-  numberOfTargetedTherapies: Int
+  numberOfTherapies: Int
   numberOfSpecimens: Int
   numberOfFiles: Int
   numberOfStudyFiles: Int
@@ -725,9 +795,13 @@ type SearchResult {
   participantCountByRace: [GroupCount]
   participantCountByEthnicity: [GroupCount]
   participantCountByCarcinogenExposure: [GroupCount]
-  participantCountByTargetedTherapy: [GroupCount]
-  participantCountBySingleTargetedTherapyCombination: [GroupCount]
-  participantCountBySingleTargetedTherapyCombinationForFacet: [GroupCount]
+  participantCountByTherapy: [GroupCount]
+  participantCountByTherapyCategory: [GroupCount]
+  participantCountByTherapyType: [GroupCount]
+  participantCountByBestResponseToTherapy: [GroupCount]
+  participantCountByCurrentResponseToTherapy: [GroupCount]
+  participantCountBySingleTherapyCombination: [GroupCount]
+  participantCountBySingleTherapyCombinationForFacet: [GroupCount]
   participantCountByPrimaryDiagnosisDiseaseGroup: [GroupCount]
   specimenCountByAnatomicalCollectionSite: [GroupCount]
   specimenCountByTissueCategory: [GroupCount]
@@ -737,16 +811,22 @@ type SearchResult {
   dataFileCountByDataFileFormat: [GroupCount]
   participantCountBySurvivalStatus: [GroupCount]
   participantCountByStudyShortName: [GroupCount]
+  participantCountByProgramName: [GroupCount]
+  participantCountByProgramShortName: [GroupCount]
 
   studyFileOverviewCountByDataFileType(
     study_short_name: [String] = [],
     study_id: [String] = [],
-    study_accession: [String] = []
+    study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = []
   ): [GroupCount]
   studyFileOverviewCountByDataFileFormat(
     study_short_name: [String] = [],
     study_id: [String] = [],
-    study_accession: [String] = []
+    study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = []
   ): [GroupCount]
   participantCountByStageOfDisease: [GroupCount]
   
@@ -757,9 +837,13 @@ type SearchResult {
   filterParticipantCountByRace: [GroupCount]
   filterParticipantCountByEthnicity: [GroupCount]
   filterParticipantCountByCarcinogenExposure: [GroupCount]
-  filterParticipantCountByTargetedTherapy: [GroupCount]
-  filterParticipantCountBySingleTargetedTherapyCombination: [GroupCount]
-  filterParticipantCountBySingleTargetedTherapyCombinationForFacet: [GroupCount]
+  filterParticipantCountByTherapy: [GroupCount]
+  filterParticipantCountByTherapyCategory: [GroupCount]
+  filterParticipantCountByTherapyType: [GroupCount]
+  filterParticipantCountByBestResponseToTherapy: [GroupCount]
+  filterParticipantCountByCurrentResponseToTherapy: [GroupCount]
+  filterParticipantCountBySingleTherapyCombination: [GroupCount]
+  filterParticipantCountBySingleTherapyCombinationForFacet: [GroupCount]
   filterParticipantCountByPrimaryDiagnosisDiseaseGroup: [GroupCount]
   filterSpecimenCountByAnatomicalCollectionSite: [GroupCount]
   filterSpecimenCountByTissueCategory: [GroupCount]
@@ -770,15 +854,21 @@ type SearchResult {
   filterDataFileCountByDataFileType: [GroupCount]
   filterDataFileCountByDataFileFormat: [GroupCount]
   filterParticipantCountByStudyShortName: [GroupCount]
+  filterParticipantCountByProgramName: [GroupCount]
+  filterParticipantCountByProgramShortName: [GroupCount]
   filterStudyFileOverviewCountByDataFileType(
     study_short_name: [String] = [],
     study_id: [String] = [],
-    study_accession: [String] = []
+    study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = []
   ): [GroupCount]
   filterStudyFileOverviewCountByDataFileFormat(
     study_short_name: [String] = [],
     study_id: [String] = [],
-    study_accession: [String] = []
+    study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = []
   ): [GroupCount]
 }
 
@@ -838,11 +928,48 @@ type ProgramArms {
   children: [ArmInfo]
 }
 
+type ProgramStudy {
+  study_id: String
+  study_accession: String
+  study_short_name: String
+  study_name: String
+}
+
+type ProgramNode {
+  program_name: String
+  program_short_name: String
+  crdc_id: String
+  program_short_description: String
+  program_external_url: String
+  program_full_description: String
+  program_sort_order: Int
+  """Program affiliation: "is program" or "is not program"."""
+  is_program: String
+  study_count: Int
+  studies: [ProgramStudy]
+}
+
 schema {
   query: QueryType
 }
 
 type QueryType {
+  getAllPrograms(
+    program_name: [String] = []
+    program_short_name: [String] = []
+    crdc_id: [String] = []
+    program_sort_order: Int
+    program_short_description: [String] = []
+    program_external_url: [String] = []
+    program_full_description: [String] = []
+    """Filter by "is program" or "is not program"; an empty list includes both."""
+    is_program: [String] = []
+    first: Int = 10000
+    offset: Int = 0
+    order_by: String = "program_sort_order"
+    sort_direction: String = "ASC"
+  ): [ProgramNode]
+
   studyByStudyShortName(
     study_short_name: [String] = [],
     study_id: [String] = [],
@@ -881,6 +1008,8 @@ type QueryType {
     study_short_name: [String] = [],
     study_id: [String] = [],
     study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = [],
     survival_status: [String] = [],
     data_file_uuid: [String] = [],
     data_file_type: [String] = [],
@@ -893,6 +1022,8 @@ type QueryType {
     study_id: [String] = [],
     association: [String] = [],
     study_accession: [String] = [],
+    program_name: [String] = [],
+    program_short_name: [String] = [],
     survival_status: [String] = [],
     data_file_type: [String] = [],
     data_file_format: [String] = [],
@@ -920,6 +1051,8 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     study_name: [String] = []
     study_type: [String] = []
     ctep_disease_term: [String] = []
@@ -932,8 +1065,12 @@ type QueryType {
     race: [String] = []
     ethnicity: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
 
     extent_of_residual_disease: [String] = []
 
@@ -956,6 +1093,8 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     specimen_id: [String] = []
     ctep_disease_term: [String] = []
     primary_diagnosis_disease_group: [String] = []
@@ -966,8 +1105,12 @@ type QueryType {
     race: [String] = []
     ethnicity: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
 
     anatomical_collection_site: [String] = []
     specimen_type: [String] = []
@@ -978,7 +1121,7 @@ type QueryType {
     data_file_format: [String] = []
     data_file_uuid: [String] = []
 
-    order_by: String = "specimen_id"
+    order_by: String = "specimen_record_id"
     sort_direction: String = "ASC"
     first: Int = 10
     offset: Int = 0
@@ -989,6 +1132,8 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     ctep_disease_term: [String] = []
     primary_diagnosis_disease_group: [String] = []
     stage_of_disease: [String] = []
@@ -998,8 +1143,12 @@ type QueryType {
     race: [String] = []
     ethnicity: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
     anatomical_collection_site: [String] = []
     specimen_type: [String] = []
     tissue_category: [String] = []
@@ -1025,6 +1174,8 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     ctep_disease_term: [String] = []
     primary_diagnosis_disease_group: [String] = []
     stage_of_disease: [String] = []
@@ -1034,8 +1185,12 @@ type QueryType {
     race: [String] = []
     ethnicity: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
 
     anatomical_collection_site: [String] = []
     specimen_type: [String] = []
@@ -1059,6 +1214,8 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     specimen_id: [String] = []
     specimen_record_id: [String] = []
     ctep_disease_term: [String] = []
@@ -1070,8 +1227,12 @@ type QueryType {
     race: [String] = []
     ethnicity: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
 
     anatomical_collection_site: [String] = []
     specimen_type: [String] = []
@@ -1099,10 +1260,16 @@ type QueryType {
     study_short_name: [String] = []
     study_id: [String] = []
     study_accession: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     primary_diagnosis_disease_group: [String] = []
     carcinogen_exposure: [String] = []
-    targeted_therapy: [String] = []
-    targeted_therapy_string: [String] = []
+    therapy_name: [String] = []
+    therapy_string: [String] = []
+    therapy_category: [String] = []
+    therapy_type: [String] = []
+    best_response_to_therapy: [String] = []
+    current_response_to_therapy: [String] = []
     anatomical_collection_site: [String] = []
     specimen_type: [String] = []
     tissue_category: [String] = []
@@ -1119,12 +1286,16 @@ type QueryType {
     specimen_id: [String] = []
     data_file_uuid: [String] = []
     data_file_name: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
   ): [String]
 
   filesInList(
     data_file_uuid: [String]
     association: [String] = []
     survival_status: [String] = []
+    program_name: [String] = []
+    program_short_name: [String] = []
     order_by: String = ""
     sort_direction: String = "ASC"
     first: Int = 10

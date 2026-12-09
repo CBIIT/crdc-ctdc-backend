@@ -15,6 +15,12 @@ queries:
             - field: study_short_name
               type: wildcard
               caseInsensitive: true
+            - field: program_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_short_name
+              type: wildcard
+              caseInsensitive: true
             - field: ctep_disease_term
               type: wildcard
               caseInsensitive: true
@@ -27,7 +33,7 @@ queries:
             - field: ethnicity
               type: wildcard
               caseInsensitive: true
-            - field: targeted_therapy
+            - field: therapy
               type: wildcard
               caseInsensitive: true
             - field: stage_of_disease
@@ -55,6 +61,12 @@ queries:
             - field: study_short_name
               type: wildcard
               caseInsensitive: true
+            - field: program_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_short_name
+              type: wildcard
+              caseInsensitive: true
             - field: ctep_disease_term
               type: wildcard
               caseInsensitive: true
@@ -67,7 +79,7 @@ queries:
             - field: ethnicity
               type: wildcard
               caseInsensitive: true
-            - field: targeted_therapy
+            - field: therapy
               type: wildcard
               caseInsensitive: true
             - field: stage_of_disease
@@ -96,6 +108,12 @@ queries:
               type: wildcard
               caseInsensitive: true
             - field: study_short_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_short_name
               type: wildcard
               caseInsensitive: true
             - field: participant_id
@@ -139,6 +157,12 @@ queries:
               type: wildcard
               caseInsensitive: true
             - field: study_short_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_name
+              type: wildcard
+              caseInsensitive: true
+            - field: program_short_name
               type: wildcard
               caseInsensitive: true
             - field: participant_id
