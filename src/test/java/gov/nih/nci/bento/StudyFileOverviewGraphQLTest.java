@@ -51,7 +51,7 @@ public class StudyFileOverviewGraphQLTest {
     }
 
     @Test
-    public void studyCountIncludesFileOwningStudiesAndParticipantCountsUseParticipantIndices() throws Exception {
+    public void studyAndParticipantCountsDoNotUseFileIndex() throws Exception {
         try (InputStream input = ClassLoader.getSystemResourceAsStream("yaml/facet_search_es.yml")) {
             assertNotNull(input);
             Map<?, ?> yaml = new Yaml().load(input);
@@ -63,7 +63,7 @@ public class StudyFileOverviewGraphQLTest {
             Map<?, ?> studies = fields.stream().map(Map.class::cast)
                     .filter(field -> "numberOfStudies".equals(field.get("name")))
                     .findFirst().orElseThrow();
-            assertEquals(List.of("widgets_facets_counts", "tab_data_files"), studies.get("index"));
+            assertEquals(List.of("widgets_facets_counts"), studies.get("index"));
             Map<?, ?> filter = (Map<?, ?>) studies.get("filter");
             assertEquals("aggregation", filter.get("type"));
             assertEquals("study_short_name", filter.get("selectedField"));
