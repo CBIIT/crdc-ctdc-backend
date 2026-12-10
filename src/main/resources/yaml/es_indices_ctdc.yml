@@ -266,7 +266,7 @@ Indices:
     cypher_query: "
       MATCH (s:study)
       OPTIONAL MATCH (s)<-[:associated_with]-(study_file:file)
-      WHERE toLower(coalesce(study_file.data_file_format, '')) = 'zip'
+      WHERE toUpper(study_file.data_file_format) = 'ZIP'
       WITH
         s,
         study_file,
@@ -284,7 +284,7 @@ Indices:
           data_file_name: study_file.data_file_name,
           data_file_type: study_file.data_file_type,
           data_file_description: study_file.data_file_description,
-          data_file_format: study_file.data_file_format,
+          data_file_format: toUpper(study_file.data_file_format),
           data_file_size: study_file.data_file_size,
           data_file_checksum_value: study_file.data_file_checksum_value,
           data_file_checksum_type: study_file.data_file_checksum_type,
@@ -460,7 +460,7 @@ Indices:
     cypher_query: "
       MATCH (sub:participant)<-[*..2]-(df:file)
       WITH DISTINCT df
-      WHERE df.data_file_format <> 'zip'
+      WHERE toUpper(df.data_file_format) <> 'ZIP'
 
       WITH df.data_file_type AS t, COUNT(*) AS c
       WITH COLLECT({group: t, subjects: c}) AS dataFileByType
@@ -737,8 +737,8 @@ Indices:
         [x IN COLLECT(DISTINCT study_zip_file.data_file_uuid) WHERE x IS NOT NULL]
       ) AS data_file_uuid,
       apoc.coll.toSet(
-        [x IN COLLECT(DISTINCT file.data_file_format) WHERE x IS NOT NULL] +
-        [x IN COLLECT(DISTINCT study_zip_file.data_file_format) WHERE x IS NOT NULL]
+        COLLECT(DISTINCT toUpper(file.data_file_format)) +
+        COLLECT(DISTINCT toUpper(study_zip_file.data_file_format))
       ) AS data_file_format,
       COLLECT(DISTINCT{
         specimen_id: spec.specimen_id,
@@ -748,12 +748,12 @@ Indices:
       }) AS biospecimen_info,
       [x IN COLLECT(DISTINCT{
         data_file_uuid: file.data_file_uuid,
-        data_file_format: file.data_file_format,
+        data_file_format: toUpper(file.data_file_format),
         data_file_type: file.data_file_type
       }) WHERE x.data_file_uuid IS NOT NULL] +
       [x IN COLLECT(DISTINCT{
         data_file_uuid: study_zip_file.data_file_uuid,
-        data_file_format: study_zip_file.data_file_format,
+        data_file_format: toUpper(study_zip_file.data_file_format),
         data_file_type: study_zip_file.data_file_type
       }) WHERE x.data_file_uuid IS NOT NULL] AS file_info
       " 
@@ -1022,8 +1022,8 @@ Indices:
           [x IN COLLECT(DISTINCT study_zip_file.data_file_type) WHERE x IS NOT NULL]
         )                                                AS data_file_type,
         apoc.coll.toSet(
-          [x IN COLLECT(DISTINCT df.data_file_format) WHERE x IS NOT NULL] +
-          [x IN COLLECT(DISTINCT study_zip_file.data_file_format) WHERE x IS NOT NULL]
+          COLLECT(DISTINCT toUpper(df.data_file_format)) +
+          COLLECT(DISTINCT toUpper(study_zip_file.data_file_format))
         )                                                AS data_file_format,
 
         therapy AS therapy_name,
@@ -1041,7 +1041,7 @@ Indices:
           data_file_name: df.data_file_name,
           data_file_type: df.data_file_type,
           data_file_description: df.data_file_description,
-          data_file_format: df.data_file_format,
+          data_file_format: toUpper(df.data_file_format),
           data_file_size: df.data_file_size,
           data_file_checksum_value: df.data_file_checksum_value,
           data_file_checksum_type: df.data_file_checksum_type,
@@ -1053,7 +1053,7 @@ Indices:
           data_file_name: study_zip_file.data_file_name,
           data_file_type: study_zip_file.data_file_type,
           data_file_description: study_zip_file.data_file_description,
-          data_file_format: study_zip_file.data_file_format,
+          data_file_format: toUpper(study_zip_file.data_file_format),
           data_file_size: study_zip_file.data_file_size,
           data_file_checksum_value: study_zip_file.data_file_checksum_value,
           data_file_checksum_type: study_zip_file.data_file_checksum_type,
@@ -1284,7 +1284,7 @@ Indices:
       data_file_name: df.data_file_name,
       data_file_type: df.data_file_type,
       data_file_description: df.data_file_description,
-      data_file_format: df.data_file_format,
+      data_file_format: toUpper(df.data_file_format),
       data_file_size: df.data_file_size,
       data_file_checksum_value: df.data_file_checksum_value,
       data_file_checksum_type: df.data_file_checksum_type,
@@ -1296,7 +1296,7 @@ Indices:
       data_file_name: study_zip_file.data_file_name,
       data_file_type: study_zip_file.data_file_type,
       data_file_description: study_zip_file.data_file_description,
-      data_file_format: study_zip_file.data_file_format,
+      data_file_format: toUpper(study_zip_file.data_file_format),
       data_file_size: study_zip_file.data_file_size,
       data_file_checksum_value: study_zip_file.data_file_checksum_value,
       data_file_checksum_type: study_zip_file.data_file_checksum_type,
@@ -1333,8 +1333,8 @@ Indices:
       [x IN COLLECT(DISTINCT study_zip_file.data_file_type) WHERE x IS NOT NULL]
       ) AS data_file_type,
       apoc.coll.toSet(
-      [x IN COLLECT(DISTINCT df.data_file_format) WHERE x IS NOT NULL] +
-      [x IN COLLECT(DISTINCT study_zip_file.data_file_format) WHERE x IS NOT NULL]
+      COLLECT(DISTINCT toUpper(df.data_file_format)) +
+      COLLECT(DISTINCT toUpper(study_zip_file.data_file_format))
       ) AS data_file_format
       ORDER BY COALESCE(spec.specimen_record_id, '') ASC
       "
@@ -1686,7 +1686,7 @@ Indices:
         COALESCE(head([x IN specs WHERE x.specimen_record_id        IS NOT NULL | x.specimen_record_id       ]), '') AS specimen_record_id,
 
         f.data_file_name                                      AS data_file_name,
-        f.data_file_format                                    AS data_file_format,
+        toUpper(f.data_file_format)                           AS data_file_format,
         f.data_file_type                                      AS data_file_type,
         f.data_file_size                                      AS data_file_size,
         f.data_file_uuid                                      AS data_file_uuid,
@@ -1739,7 +1739,7 @@ Indices:
         }]                                                     AS biospecimen_info,
 
         [{ data_file_uuid: f.data_file_uuid,
-          data_file_format: f.data_file_format,
+          data_file_format: toUpper(f.data_file_format),
           data_file_type:   f.data_file_type }]               AS file_info
       "   
   # # File Table Data, Add files into cart (For Participant Tab, Biospecimen Tab, and File Tab)
@@ -1999,7 +1999,7 @@ Indices:
         COALESCE(head([x IN specs WHERE x.specimen_record_id        IS NOT NULL | x.specimen_record_id       ]), '') AS specimen_record_id,
 
         f.data_file_name                                      AS data_file_name,
-        f.data_file_format                                    AS data_file_format,
+        toUpper(f.data_file_format)                           AS data_file_format,
         f.data_file_type                                      AS data_file_type,
         f.data_file_size                                      AS data_file_size,
         f.data_file_uuid                                      AS data_file_uuid,
@@ -2056,7 +2056,7 @@ Indices:
         }]                                                     AS biospecimen_info,
 
         [{ data_file_uuid: f.data_file_uuid,
-          data_file_format: f.data_file_format,
+          data_file_format: toUpper(f.data_file_format),
           data_file_type:   f.data_file_type }]               AS file_info
       "
   #Handles datafiles only related to Biospecimen
@@ -2205,7 +2205,7 @@ Indices:
         'data file'                                 AS type,
 
         f.data_file_name                            AS data_file_name,
-        f.data_file_format                          AS data_file_format,
+        toUpper(f.data_file_format)                 AS data_file_format,
         f.data_file_type                            AS data_file_type,
         f.data_file_size                            AS data_file_size,
         f.data_file_uuid                            AS data_file_uuid,
@@ -2531,7 +2531,7 @@ Indices:
         [p IN program_info WHERE p.program_full_description IS NOT NULL | p.program_full_description] AS program_full_description,
         study.study_accession AS study_accession,
         f.data_file_name AS data_file_name,
-        f.data_file_format AS data_file_format,
+        toUpper(f.data_file_format) AS data_file_format,
         f.data_file_type AS data_file_type,
         f.data_file_size AS data_file_size,
         f.data_file_uuid AS data_file_uuid,
@@ -2590,7 +2590,7 @@ Indices:
           }
         ] ELSE [] END AS biospecimen_info,
         [{ data_file_uuid: f.data_file_uuid,
-          data_file_format: f.data_file_format,
+          data_file_format: toUpper(f.data_file_format),
           data_file_type: f.data_file_type }] AS file_info
       "
             # lists for GS hashmap
@@ -2817,8 +2817,8 @@ Indices:
         [x IN COLLECT(DISTINCT study_zip_file.data_file_uuid) WHERE x IS NOT NULL]
       ) AS data_file_uuid,
       apoc.coll.toSet(
-        [x IN COLLECT(DISTINCT file.data_file_format) WHERE x IS NOT NULL] +
-        [x IN COLLECT(DISTINCT study_zip_file.data_file_format) WHERE x IS NOT NULL]
+        COLLECT(DISTINCT toUpper(file.data_file_format)) +
+        COLLECT(DISTINCT toUpper(study_zip_file.data_file_format))
       ) AS data_file_format,
       COLLECT(DISTINCT{
         specimen_id: spec.specimen_id,
@@ -2831,12 +2831,12 @@ Indices:
       }) AS biospecimen_info,
       [x IN COLLECT(DISTINCT{
         data_file_uuid: file.data_file_uuid,
-        data_file_format: file.data_file_format,
+        data_file_format: toUpper(file.data_file_format),
         data_file_type: file.data_file_type
       }) WHERE x.data_file_uuid IS NOT NULL] +
       [x IN COLLECT(DISTINCT{
         data_file_uuid: study_zip_file.data_file_uuid,
-        data_file_format: study_zip_file.data_file_format,
+        data_file_format: toUpper(study_zip_file.data_file_format),
         data_file_type: study_zip_file.data_file_type
       }) WHERE x.data_file_uuid IS NOT NULL] AS file_info
       "
