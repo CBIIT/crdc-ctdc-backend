@@ -786,6 +786,8 @@ type SearchResult {
   numberOfTherapies: Int
   numberOfSpecimens: Int
   numberOfFiles: Int
+  """Total size in bytes of the files matching the search filters."""
+  totalDataVolume: Float
   numberOfStudyFiles: Int
   participantCountByCtepDiseaseTerm: [GroupCount]
   participantCountBySnomedDiseaseCode: [GroupCount]

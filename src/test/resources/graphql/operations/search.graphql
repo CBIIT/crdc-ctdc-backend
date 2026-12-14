@@ -46,6 +46,7 @@ query search(
     data_file_format: $data_file_format
   ) {
     numberOfFiles
+    totalDataVolume
   }
   studyFilesTabCount: searchParticipants(
     participant_id: $participant_id
@@ -71,6 +72,7 @@ query search(
     data_file_format: $data_file_format
   ) {
     numberOfStudyFiles
+    totalDataVolume
   }
   searchParticipants(
     participant_id: $participant_id
@@ -101,6 +103,7 @@ query search(
     numberOfDiagnoses
     numberOfTherapies
     numberOfFiles
+    totalDataVolume
     numberOfStudyFiles
     participantCountByProgramName {
       group

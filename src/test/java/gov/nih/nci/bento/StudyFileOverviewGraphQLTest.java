@@ -3,28 +3,44 @@ package gov.nih.nci.bento;
 import gov.nih.nci.bento.controller.GraphQLController;
 import gov.nih.nci.bento.graphql.BentoGraphQL;
 import gov.nih.nci.bento.model.ConfigurationDAO;
+import gov.nih.nci.bento.model.search.MultipleRequests;
+import gov.nih.nci.bento.service.ESService;
+import gov.nih.nci.bento_ri.model.PrivateESDataFetcher;
 import graphql.ExecutionInput;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
+import graphql.schema.idl.SchemaGenerator;
+import graphql.schema.idl.SchemaParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.opensearch.action.search.SearchResponse;
+import org.opensearch.index.query.BoolQueryBuilder;
+import org.opensearch.search.aggregations.Aggregations;
+import org.opensearch.search.aggregations.metrics.Sum;
+import org.opensearch.search.aggregations.metrics.SumAggregationBuilder;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.yaml.snakeyaml.Yaml;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.opensearch.index.query.QueryBuilders.matchAllQuery;
+import static org.opensearch.index.query.QueryBuilders.termsQuery;
 
 /**
- * Tests for GraphQL queries added in CTDC-2034:
- * StudyFileOverviewByStudyShortName, numberOfStudyFiles, and related count queries.
+ * Tests for study file overview queries, file counts, and filtered data volume.
  */
 @ExtendWith(MockitoExtension.class)
 public class StudyFileOverviewGraphQLTest {
@@ -46,6 +62,86 @@ public class StudyFileOverviewGraphQLTest {
     @BeforeEach
     public void setUp() {
         controller = new GraphQLController(config, bentoGraphQL);
+    }
+
+    @Test
+    public void studyAndParticipantCountsDoNotUseFileIndex() throws Exception {
+        try (InputStream input = ClassLoader.getSystemResourceAsStream("yaml/facet_search_es.yml")) {
+            assertNotNull(input);
+            Map<?, ?> yaml = new Yaml().load(input);
+            List<?> queries = (List<?>) yaml.get("queries");
+            Map<?, ?> search = queries.stream().map(Map.class::cast)
+                    .filter(query -> "searchParticipants".equals(query.get("name")))
+                    .findFirst().orElseThrow();
+            List<?> fields = (List<?>) search.get("returnFields");
+            Map<?, ?> studies = fields.stream().map(Map.class::cast)
+                    .filter(field -> "numberOfStudies".equals(field.get("name")))
+                    .findFirst().orElseThrow();
+            assertEquals(List.of("widgets_facets_counts"), studies.get("index"));
+            Map<?, ?> filter = (Map<?, ?>) studies.get("filter");
+            assertEquals("aggregation", filter.get("type"));
+            assertEquals("study_short_name", filter.get("selectedField"));
+            assertNotEquals(true, filter.get("ignoreSelectedField"));
+            assertEquals("count_bucket_keys", ((Map<?, ?>) studies.get("result")).get("method"));
+
+            for (String count : List.of("numberOfParticipants", "numberOfDiagnoses",
+                    "numberOfTherapies", "numberOfSpecimens")) {
+                Map<?, ?> field = fields.stream().map(Map.class::cast)
+                        .filter(entry -> count.equals(entry.get("name"))).findFirst().orElseThrow();
+                assertFalse(count + " must be counted from participant-level indices, not file documents",
+                        ((List<?>) field.get("index")).contains("tab_data_files"));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void dataVolumeSumsFileSizesWithTheFileCountFilters(boolean filtered) throws Exception {
+        ESService esService = mock(ESService.class);
+        double totalBytes = filtered ? 0 : 3_000_000_000d;
+        when(esService.elasticMultiSend(anyList())).thenAnswer(invocation -> {
+            List<MultipleRequests> requests = invocation.getArgument(0);
+            var volume = requests.stream().filter(r -> "totalDataVolume".equals(r.getName()))
+                    .findFirst().orElseThrow();
+            var count = requests.stream().filter(r -> "numberOfFiles".equals(r.getName()))
+                    .findFirst().orElseThrow();
+            var source = volume.getRequest().source();
+            assertArrayEquals(new String[]{"tab_data_files"}, volume.getRequest().indices());
+            assertEquals(count.getRequest().source().query(), source.query());
+            if (filtered) {
+                var clauses = ((BoolQueryBuilder) source.query()).filter();
+                assertEquals(3, clauses.size());
+                assertTrue(clauses.contains(termsQuery("program_short_name", List.of("CTDC"))));
+                assertTrue(clauses.contains(termsQuery("specimen_type", List.of("Blood"))));
+                assertTrue(clauses.contains(termsQuery("data_file_format", List.of("CSV"))));
+            } else {
+                assertEquals(matchAllQuery(), source.query());
+            }
+            var aggregation = (SumAggregationBuilder) source.aggregations().getAggregatorFactories()
+                    .iterator().next();
+            assertEquals("data_file_size", aggregation.field());
+
+            Sum sum = mock(Sum.class);
+            when(sum.getName()).thenReturn(aggregation.getName());
+            when(sum.getValue()).thenReturn(totalBytes);
+            SearchResponse response = mock(SearchResponse.class);
+            when(response.getAggregations()).thenReturn(new Aggregations(List.of(sum)));
+            return Map.of(volume.getName(), volume.getTypeMapper().get(response));
+        });
+
+        try (InputStream input = ClassLoader.getSystemResourceAsStream("graphql/crdc-ctdc-private-es.graphql")) {
+            assertNotNull(input);
+            var registry = new SchemaParser().parse(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            var wiring = new PrivateESDataFetcher(esService).buildRuntimeWiring();
+            var schema = new SchemaGenerator().makeExecutableSchema(registry, wiring);
+            String filters = filtered
+                    ? "(program_short_name: [\"CTDC\"], specimen_type: [\"Blood\"], data_file_format: [\"CSV\"])"
+                    : "";
+            var result = GraphQL.newGraphQL(schema).build()
+                    .execute("{ searchParticipants" + filters + " { totalDataVolume } }");
+            assertTrue(result.getErrors().toString(), result.getErrors().isEmpty());
+            assertEquals(Map.of("searchParticipants", Map.of("totalDataVolume", totalBytes)), result.getData());
+        }
     }
 
     // --- StudyFileOverviewByStudyShortName ---
