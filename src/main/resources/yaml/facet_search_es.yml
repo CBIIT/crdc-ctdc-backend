@@ -98,6 +98,15 @@ queries:
         result:
           type: int
           method: count_bucket_keys
+      - name: totalDataVolume
+        index:
+          - tab_data_files
+        filter:
+          type: sum
+          selectedField: data_file_size
+        result:
+          type: float
+          method: sum
       - name: numberOfStudyFiles
         index:
           - tab_data_files

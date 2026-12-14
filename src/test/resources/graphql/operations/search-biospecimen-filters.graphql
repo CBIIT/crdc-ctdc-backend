@@ -59,6 +59,7 @@ query search(
     numberOfTherapies
     numberOfSpecimens
     numberOfFiles
+    totalDataVolume
     numberOfStudyFiles
     participantCountByProgramName {
       group

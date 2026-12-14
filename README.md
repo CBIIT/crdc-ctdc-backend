@@ -39,6 +39,21 @@ Then build the application as usual:
 
 This is a temporary workaround. Once a graphql-java release bundles Guava 33.7.2-jre or newer, remove the `patches/` folder and this step, and point `pom.xml` back at `com.graphql-java:graphql-java`.
 
+## Dashboard data volume
+
+Request `totalDataVolume` on the private GraphQL `searchParticipants` query:
+
+```graphql
+{
+  searchParticipants(data_file_format: ["CSV"]) {
+    numberOfFiles
+    totalDataVolume
+  }
+}
+```
+
+The total is reported in bytes and uses the same filters and file index as `numberOfFiles`. Omit the filters to total all indexed files. Files without a recorded size do not contribute, and the total is `0` if no matching file has a size. No separate volume index is needed.
+
 ## Basic Access Authentication
 The basic access authentication value used in the ````application.properties```` file is of the form ````Basic <base64 encoding of username:password>````. To generate this value generate the base64 encoding of the username and password as shown below and append that to the String “Basic “.
     a
