@@ -22,3 +22,5 @@ bin/
 .bin/
 .properties
 .j2
+.metals/*
+*.md
