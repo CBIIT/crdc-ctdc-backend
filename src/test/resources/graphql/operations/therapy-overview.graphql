@@ -68,6 +68,7 @@ query therapyOverview(
     order_by: $order_by
     sort_direction: $sort_direction
   ) {
+    therapy_row_id
     participant_id
     course_number
     therapy_name

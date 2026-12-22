@@ -73,19 +73,10 @@ queries:
           method: count_bucket_keys
       - name: numberOfTherapies
         index:
-          - widgets_facets_counts
-        filter:
-          type: aggregation
-          selectedField: therapy_name
-        result:
-          type: int
-          method: count_bucket_keys
-      - name: numberOfTherapyByDose
-        index:
           - tab_therapies
         filter:
           type: aggregation
-          selectedField: therapy_record_id
+          selectedField: therapy_name
         result:
           type: int
           method: count_bucket_keys

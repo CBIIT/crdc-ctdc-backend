@@ -3,6 +3,154 @@
 # Clinical and Translational Data Commons backend 
 Clinical and Translational Data Commons backend is based on the  Bento Backend Framework.
 
+## CTDC program index
+
+The `programs` index in [es_indices_ctdc.yml](src/main/resources/yaml/es_indices_ctdc.yml)
+contains one document per program, including programs without studies. It stores
+the six program metadata fields and a nested `studies` array containing
+`study_id`, `study_accession`, `study_short_name`, and `study_name`.
+Only studies linked to the program by `belongs_to` are included.
+The integer `study_count` is the size of that deduplicated list and is zero for
+programs without studies. Select `study_count` on `ProgramNode` to retrieve it.
+
+The private GraphQL `getAllPrograms` query uses this index. For a details lookup,
+pass `program_short_name: ["YOUR_PROGRAM_SHORT_NAME"]` and select the metadata
+and `studies` fields on `ProgramNode`. The return type is `[ProgramNode]`, not a
+single object. No match returns an empty list; a program with no studies has
+`studies: []`. Metadata fields are nullable, including `program_full_description`.
+The short-name filter is an exact keyword match. Results default to sorting by
+`program_sort_order` ascending, with missing sort orders indexed as `100000`.
+Pass `order_by: "program_short_name"` to sort alphabetically instead.
+
+The index also includes a program-less `ProgramNode` containing all studies with
+no `belongs_to` relationship to a program. Its metadata fields are null and its
+`is_program` value is `"is not program"`; every other program has `"is program"`.
+This field exists only at the program level, not on nested `ProgramStudy` entries.
+Filter `getAllPrograms(is_program: ["is not program"])` to retrieve this Initiatives
+detail data, or use `["is program"]` to exclude it from a program list.
+Affiliation filtering is scoped to `getAllPrograms`, not the standalone study queries.
+
+Run the index loader with the CTDC configuration to create/populate `programs`
+before querying it; restarting the API does not load the index. The legacy
+`es_indices_bento.yml` definition is for the Bento configuration, not the CTDC
+loader. After renaming `study_has_program` to `is_program`, reload the `programs`
+index and update clients to use the new field and filter argument and the new
+values `"is program"` and `"is not program"`.
+
+## CTDC therapy table
+
+`tab_therapies` holds one document per participant and distinct therapy dose
+(participant, course number, therapy name, category, dose, units, frequency and
+responses). `therapy_data_file` holds one document per therapy dose and each
+participant, specimen, or study ZIP file available through it. Participant-level
+study, program, diagnosis, demographic, specimen, and surgery values are arrays.
+`therapy_row_id` uniquely identifies a `tab_therapies` row: it is the MD5 of
+that grouping key, so it stays stable across re-indexing, and
+`therapy_data_file` documents carry the ID of the row they belong to.
+
+- `therapyOverview` pages `tab_therapies` (default sort `participant_id`, ties
+  broken by `therapy_row_id` so pages never repeat or skip rows).
+- `therapy_data_files` pages `therapy_data_file` (default sort `data_file_name`).
+- `participant_data_files` accepts `therapy_record_id` to filter file rows by
+  their participant's matching therapy records.
+- `searchParticipants.numberOfTherapyByDose` uses a CTDC GraphQL resolver to
+  count matching `tab_therapies` documents before pagination. It uses the
+  filters shared with `therapyOverview`, so `association` does not affect it.
+- `searchParticipants.numberOfTherapies` is the number of matching
+  `tab_therapies` documents (therapy-dose rows), not distinct therapy names.
+- `therapyCountByTherapy`, `therapyCountByTherapyCategory`,
+  `therapyCountByTherapyType`, `therapyCountByBestResponseToTherapy`,
+  `therapyCountByCurrentResponseToTherapy`, `therapyCountByTherapyDoseUnits`,
+  `therapyCountByTherapyFrequency`, and their `filter*` pairs count therapy-dose
+  rows in `tab_therapies` instead of participants. `therapy_dose_units` and
+  `therapy_frequency` filters are accepted by `searchParticipants`,
+  `participantOverview`, and the two therapy table queries. Participant overview
+  matches these values across a participant's therapies, not necessarily on the
+  same therapy record.
+
+For display, `therapyOverview` returns `ctep_disease_term` as a string or null.
+Its `study_short_name`, `program_name`, and `program_short_name` remain lists.
+`therapy_data_files` returns `study_short_name`, `program_name`, `program_short_name`,
+and `ctep_disease_term` as strings or null. If multiple
+distinct indexed values occur, a scalar field returns the first sorted value and
+logs an error. Indexed arrays and list-valued filter arguments remain unchanged, so
+this response conversion does not require reindexing. Restart the backend after
+updating the schema.
+
+Load `tab_therapies`, `therapy_data_file`, and `tab_data_files` (and reload
+`programs`) with the CTDC index loader before using these queries. Reload
+`tab_data_files` after changing its projection to add `therapy_record_id`, and
+reload `tab_participants` to enable the participant therapy dose filters and
+alphabetically ordered `therapy_name` lists. The list uses the same ordering as
+the participant's pipe-separated `therapy_string`.
+
+GraphQL operation fixtures are stored in
+[src/test/resources/graphql/operations](src/test/resources/graphql/operations)
+and loaded from the test classpath.
+
+## CTDC program count
+
+`searchParticipants.numberOfPrograms` counts distinct program short names for
+matching participants, excluding programs whose name is missing or `Not Applicable`.
+Other search counts and program facets are unchanged. Reload the
+`widgets_facets_counts` index from Neo4j after this change; until then the new
+count field is not populated.
+
+## CTDC anatomical-site filtering
+
+`searchParticipants(anatomical_collection_site: ["Abdominal Wall"])` uses an
+exact keyword filter. The `therapy_count` and `biospecimen_data_file` projections
+title-case anatomical collection sites to match the participant facets, including
+nested `biospecimen_info` values in `therapy_count`. Reload both indices from Neo4j using
+[es_indices_ctdc.yml](src/main/resources/yaml/es_indices_ctdc.yml) after this
+change; restarting the API does not update existing documents.
+
+Therapy names and combinations preserve their original case and trim surrounding
+whitespace across participant, biospecimen, and file filters. Therapy categories,
+types, and response filters likewise preserve case and trim whitespace.
+Reload `tab_biospecimens`, `biospecimen_data_file`, `study_file_overview`, and
+`therapy_count` from Neo4j to apply these normalization corrections. The
+`biospecimen_data_file` projection also title-cases anatomical collection sites
+to match facet selections.
+
+## CTDC Race facet
+
+The CTDC index projections normalize race to an array of individual categories.
+Both pipe-delimited strings (for example, `White|Asian`) and existing lists are
+accepted. Values are flattened, split on `|`, trimmed, deduplicated, and stripped
+of null/empty entries. No participant rows are expanded by this normalization.
+OpenSearch keyword terms aggregations count each document once per applicable
+race, so race counts may sum to more than the participant total. Race multiselect
+continues to use OR within the race selection and AND with other facet filters.
+The self-excluding Race facet continues to ignore only its own selection.
+
+The private OpenSearch GraphQL schema exposes race output fields as `[String]`,
+including single-race records. Clients consuming those fields must handle lists;
+race filter arguments remain `[String]`.
+
+Rebuild/reload the following indices using
+[es_indices_ctdc.yml](src/main/resources/yaml/es_indices_ctdc.yml) before using
+the updated facets and filters: `widgets_facets_counts`, `tab_participants`,
+`tab_biospecimens`, `tab_data_files`, `cart_data_files`, `biospecimen_data_file`,
+`study_file_overview`, `therapy_count`, and `clinical_data_tab`.
+Restarting the API or reindexing old OpenSearch documents without rerunning the
+Neo4j projections does not normalize previously indexed values.
+
+Run the configuration/query regressions with
+`mvn -Dtest=RaceFacetConfigurationTest test`. To also verify mixed scalar/list
+fixtures, actual bucket counts, totals, and multiselect against **disposable**
+Neo4j (APOC enabled, authentication disabled) and OpenSearch instances, run:
+
+```sh
+mvn -Dtest=RaceFacetConfigurationTest,RaceFacetIntegrationTest \
+  -Drace.test.neo4j.uri=bolt://localhost:7687 \
+  -Drace.test.opensearch.url=http://localhost:9200 test
+```
+
+The integration test creates and removes fixture nodes labeled `RaceFacetTest`
+and a uniquely named test index. Without both endpoint properties, it is skipped.
+Do not point it at production or shared application databases.
+
 # Bento Backend Framework Configuration Guide
 This is the user documentation for the Bento Backend.
 

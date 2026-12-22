@@ -142,6 +142,7 @@ queries:
     filter:
       type: pagination
       defaultSortField: participant_id
+      secondSortField: therapy_row_id
       alternativeSortField:
         participant_id: participant_id
     result:

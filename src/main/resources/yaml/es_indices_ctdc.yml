@@ -787,6 +787,8 @@ Indices:
     mapping:
       type:
         type: keyword
+      therapy_row_id:
+        type: keyword
       participant_id:
         type: keyword
       course_number:
@@ -985,6 +987,10 @@ Indices:
           WHERE trim(drug) <> '' | trim(drug)] AS drugs
       RETURN
         'therapies' AS type,
+        apoc.util.md5([apoc.convert.toJson([participant_id, course_number,
+          therapy_name, therapy_category, therapy_dose, therapy_dose_units,
+          therapy_frequency, current_response_to_therapy,
+          best_response_to_therapy])]) AS therapy_row_id,
         participant_id,
         course_number,
         therapy_name,
@@ -1071,7 +1077,7 @@ Indices:
       }
       WITH *, [file IN apoc.coll.toSet(participant_files + study_files)
         WHERE file.data_file_uuid IS NOT NULL] AS files
-      RETURN type, participant_id, course_number, therapy_name,
+      RETURN type, therapy_row_id, participant_id, course_number, therapy_name,
         therapy_name_key, therapy_type, therapy_category, therapy_dose,
         therapy_dose_units, therapy_frequency, current_response_to_therapy,
         best_response_to_therapy, number_of_doses, planned_dose, therapy_record_id,
@@ -1159,6 +1165,8 @@ Indices:
     type: neo4j
     mapping:
       type:
+        type: keyword
+      therapy_row_id:
         type: keyword
       participant_id:
         type: keyword
@@ -1376,6 +1384,10 @@ Indices:
           WHERE trim(drug) <> '' | trim(drug)] AS drugs
       RETURN
         'therapies' AS type,
+        apoc.util.md5([apoc.convert.toJson([participant_id, course_number,
+          therapy_name, therapy_category, therapy_dose, therapy_dose_units,
+          therapy_frequency, current_response_to_therapy,
+          best_response_to_therapy])]) AS therapy_row_id,
         participant_id,
         course_number,
         therapy_name,
@@ -1463,7 +1475,7 @@ Indices:
       WITH *, [file IN apoc.coll.toSet(participant_files + study_files)
         WHERE file.data_file_uuid IS NOT NULL] AS files
       UNWIND files AS file
-      RETURN 'data file' AS type, participant_id, course_number, therapy_name,
+      RETURN 'data file' AS type, therapy_row_id, participant_id, course_number, therapy_name,
         therapy_name_key, therapy_type, therapy_category, therapy_dose,
         therapy_dose_units, therapy_frequency, current_response_to_therapy,
         best_response_to_therapy, number_of_doses, planned_dose, therapy_record_id,

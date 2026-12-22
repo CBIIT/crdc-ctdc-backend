@@ -7,14 +7,18 @@ import gov.nih.nci.bento.model.search.filter.DefaultFilter;
 import gov.nih.nci.bento.model.search.filter.FilterParam;
 import gov.nih.nci.bento.model.search.mapper.TypeMapperImpl;
 import gov.nih.nci.bento.model.search.mapper.TypeMapperService;
+import gov.nih.nci.bento.model.search.query.QueryFactory;
 import gov.nih.nci.bento.model.search.query.QueryParam;
 import gov.nih.nci.bento.model.search.yaml.YamlQueryFactory;
 import gov.nih.nci.bento.service.ESService;
+import graphql.schema.DataFetchingEnvironment;
+import graphql.schema.GraphQLArgument;
 import graphql.schema.idl.RuntimeWiring;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.opensearch.action.search.SearchRequest;
 import org.opensearch.client.Request;
+import org.opensearch.search.builder.SearchSourceBuilder;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -26,6 +30,7 @@ import static graphql.schema.idl.TypeRuntimeWiring.newTypeWiring;
 public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
     private static final Logger logger = LogManager.getLogger(PrivateESDataFetcher.class);
     private static final String STUDY_END_POINT = "/study/_search";
+    private static final String THERAPY_ROW_COUNT = "numberOfTherapyByDose";
     private static final TherapyDisplayFieldFetcher THERAPY_DISPLAY_FIELD_FETCHER =
             new TherapyDisplayFieldFetcher();
     private final YamlQueryFactory yamlQueryFactory;
@@ -65,6 +70,9 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                                 samplesForSubjectId(createQueryParam(env)))
                         .dataFetcher("publicationInfo", env -> publicationInfo(env.getArguments()))
                 )
+                .type(newTypeWiring("SearchResult")
+                        .dataFetcher(THERAPY_ROW_COUNT, this::countTherapyRows)
+                )
                 .type(newTypeWiring("TherapyOverview")
                         .dataFetcher("ctep_disease_term", THERAPY_DISPLAY_FIELD_FETCHER)
                 )
@@ -75,6 +83,29 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                         .dataFetcher("ctep_disease_term", THERAPY_DISPLAY_FIELD_FETCHER)
                 )
                 .build();
+    }
+
+    private Long countTherapyRows(DataFetchingEnvironment env) throws IOException {
+        Map<String, Object> searchArguments = env.getExecutionStepInfo().getParent().getArguments();
+        Map<String, Object> therapyFilters = new HashMap<>();
+        for (GraphQLArgument argument : env.getGraphQLSchema().getQueryType()
+                .getFieldDefinition("therapyOverview").getArguments()) {
+            String name = argument.getName();
+            if (searchArguments.containsKey(name)) {
+                therapyFilters.put(name, searchArguments.get(name));
+            }
+        }
+
+        SearchSourceBuilder source = new SearchSourceBuilder()
+                .query(new QueryFactory(FilterParam.builder().args(therapyFilters).build()).getQuery())
+                .size(0)
+                .trackTotalHits(true);
+        MultipleRequests request = MultipleRequests.builder()
+                .name(THERAPY_ROW_COUNT)
+                .request(new SearchRequest("tab_therapies").source(source))
+                .typeMapper(typeMapper.getIntTotal())
+                .build();
+        return esService.<Long>elasticMultiSend(List.of(request)).get(THERAPY_ROW_COUNT);
     }
 
     private Map<String, Object> programDetail(Map<String, Object> params) throws IOException {

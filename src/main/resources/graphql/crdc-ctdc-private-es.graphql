@@ -792,6 +792,8 @@ The study, program, and disease display fields return the first sorted value whe
 """
 type TherapyOverview {
   type: String
+  """Stable row ID: MD5 of the participant, course, therapy, dose, units, frequency and response values that define the row."""
+  therapy_row_id: String
   participant_id: String
   course_number: String
   therapy_name: String
@@ -864,6 +866,8 @@ study_short_name, program_name, program_short_name and ctep_disease_term return 
 """
 type TherapyDataFile {
   type: String
+  """therapy_row_id of the TherapyOverview row this file belongs to."""
+  therapy_row_id: String
   participant_id: String
   course_number: String
   therapy_name: String
@@ -950,7 +954,7 @@ type SearchResult {
   numberOfDiagnoses: Int
   """Number of distinct therapy names in therapy_count matching the filters."""
   numberOfTherapies: Int
-  """Therapy tab count: number of tab_therapies rows (therapy-dose entries) matching the filters."""
+  """Therapy tab count: matching tab_therapies rows for the current filters."""
   numberOfTherapyByDose: Int
   numberOfSpecimens: Int
   numberOfFiles: Int
