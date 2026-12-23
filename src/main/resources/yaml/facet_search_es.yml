@@ -1,4 +1,33 @@
 queries:
+  - name: participantTabCounts
+    returnFields:
+      - name: numberOfParticipants
+        index:
+          - widgets_facets_counts
+        filter:
+          type: aggregation
+          selectedField: participant_id
+        result:
+          type: int
+          method: count_bucket_keys
+      - name: numberOfSpecimens
+        index:
+          - tab_biospecimens
+        filter:
+          type: aggregation
+          selectedField: specimen_record_id
+        result:
+          type: int
+          method: count_bucket_keys
+      - name: numberOfFiles
+        index:
+          - tab_data_files
+        filter:
+          type: aggregation
+          selectedField: data_file_uuid
+        result:
+          type: int
+          method: count_bucket_keys
   - name: searchParticipants
     globalRangeFields:
     returnFields:
@@ -53,15 +82,6 @@ queries:
         result:
           type: int
           method: count_bucket_keys
-      - name: numberOfParticipants
-        index:
-          - widgets_facets_counts
-        filter:
-          type: aggregation
-          selectedField: participant_id
-        result:
-          type: int
-          method: count_bucket_keys
       - name: numberOfDiagnoses
         index:
           - widgets_facets_counts
@@ -77,24 +97,6 @@ queries:
         filter:
           type: aggregation
           selectedField: therapy_name
-        result:
-          type: int
-          method: count_bucket_keys
-      - name: numberOfSpecimens
-        index:
-          - tab_biospecimens
-        filter:
-          type: aggregation
-          selectedField: specimen_record_id
-        result:
-          type: int
-          method: count_bucket_keys
-      - name: numberOfFiles
-        index:
-          - tab_data_files
-        filter:
-          type: aggregation
-          selectedField: data_file_uuid
         result:
           type: int
           method: count_bucket_keys

@@ -53,6 +53,10 @@ that grouping key, so it stays stable across re-indexing, and
 - `therapy_data_files` pages `therapy_data_file` (default sort `data_file_name`).
 - `participant_data_files` accepts `therapy_record_id` to filter file rows by
   their participant's matching therapy records.
+- With therapy filters active, the CTDC backend first matches them together on
+  `tab_therapies` and then scopes participant, biospecimen, and file tables and
+  their counts to those participants. Send the same therapy filters to each
+  table and count field's parent query; aliases can still have different filters.
 - `searchParticipants.numberOfTherapyByDose` uses a CTDC GraphQL resolver to
   count matching `tab_therapies` documents before pagination. It uses the
   filters shared with `therapyOverview`, so `association` does not affect it.

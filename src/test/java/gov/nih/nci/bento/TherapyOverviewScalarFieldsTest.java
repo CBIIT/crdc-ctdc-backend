@@ -56,27 +56,6 @@ public class TherapyOverviewScalarFieldsTest {
     }
 
     @Test
-    public void participantOverviewForwardsTherapyDoseFilters() throws Exception {
-        ESService esService = mock(ESService.class);
-        when(esService.<Object>elasticMultiSend(anyList())).thenReturn(Map.of(
-                "participantOverview", List.of(Map.of("participant_id", "CTDC-TEST-1"))));
-        ExecutionResult result = graphQL(esService).execute("""
-                {
-                  participantOverview(therapy_dose_units: ["mg"], therapy_frequency: ["Daily"]) {
-                    participant_id
-                  }
-                }
-                """);
-
-        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
-        Map<?, ?> data = result.getData();
-        assertEquals(List.of(Map.of("participant_id", "CTDC-TEST-1")), data.get("participantOverview"));
-        verifyFilters(esService, "participantOverview", Map.of(
-                "therapy_dose_units", List.of("mg"),
-                "therapy_frequency", List.of("Daily")));
-    }
-
-    @Test
     public void therapyOverviewProgramFieldsRemainListsAndFileFiltersArePreserved() throws Exception {
         Map<String, Object> indexedRow = Map.of(
                 "study_short_name", List.of("CMB"),

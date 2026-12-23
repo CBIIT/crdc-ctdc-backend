@@ -14,6 +14,7 @@ import org.opensearch.index.query.NestedQueryBuilder;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.TermsQueryBuilder;
 import org.opensearch.search.aggregations.AggregationBuilder;
+import org.opensearch.search.aggregations.bucket.composite.CompositeAggregation;
 import org.opensearch.search.aggregations.bucket.terms.TermsAggregationBuilder;
 import org.opensearch.search.builder.SearchSourceBuilder;
 import org.opensearch.search.sort.FieldSortBuilder;
@@ -30,14 +31,12 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
  * Request-level contract for CTDC-2332/2333/2335 therapy fixes.
- * Participant-level indices hold many therapy records per document, so therapy filters must be one
- * nested query over {@code therapy_records}. Therapy-row indices hold one grouped record per document,
- * so their filters stay top-level. In both, {@code therapy_name} matches individual drugs.
  */
 class TherapyRecordMatchingTest {
 
@@ -68,6 +67,9 @@ class TherapyRecordMatchingTest {
 
     @Test
     void ticketFiltersMatchOneTherapyRecordOnEveryTab() throws Exception {
+        CompositeAggregation pages = participantPage("P1");
+        doReturn(pages.getBuckets(), participantPage("P2").getBuckets()).when(pages).getBuckets();
+        when(pages.afterKey()).thenReturn(Map.of("participant_id", "P1")).thenReturn(null);
         List<MultipleRequests> requests = execute("""
                 {
                   participantOverview(%1$s first: 1000) { participant_id }
@@ -80,22 +82,34 @@ class TherapyRecordMatchingTest {
                     numberOfParticipants numberOfSpecimens numberOfFiles numberOfTherapyByDose
                   }
                 }
-                """.formatted(TICKET_ARGS), Map.of());
+                """.formatted(TICKET_ARGS), Map.of("matchingTherapyParticipants", pages));
 
         Set<String> covered = new java.util.HashSet<>();
         for (String name : List.of("participantOverview", "biospecimenOverview", "fileOverview",
-                "participant_data_files", "biospecimen_data_files", "therapyOverview",
-                "numberOfParticipants", "numberOfSpecimens", "numberOfFiles", "numberOfTherapyByDose")) {
+                "participant_data_files", "biospecimen_data_files",
+                "numberOfParticipants", "numberOfSpecimens", "numberOfFiles")) {
             MultipleRequests request = named(requests, name);
             covered.add(index(request));
-            assertTherapyFilters(request, TICKET_THERAPY_FILTERS, TICKET_OTHER_FILTERS);
+            Map<String, List<Object>> expected = new HashMap<>(Map.of(
+                    "study_short_name", List.of("CMB"), "participant_id", List.of("P1", "P2")));
+            if ("participant_data_files".equals(name)) {
+                expected.put("association", List.of("participant", "biospecimen"));
+            }
+            assertEquals(expected, topLevelTerms(request), name);
         }
         assertTrue(covered.containsAll(PARTICIPANT_LEVEL_INDICES), "Every participant tab must be exercised: " + covered);
-        assertTrue(covered.contains("tab_therapies"), "Therapy tab must be exercised: " + covered);
+        MultipleRequests lookup = named(requests, "matchingTherapyParticipants");
+        assertEquals("tab_therapies", index(lookup));
+        assertEquals(topLevelTerms(named(requests, "therapyOverview")), topLevelTerms(lookup));
+        assertEquals(topLevelTerms(named(requests, "numberOfTherapyByDose")), topLevelTerms(lookup));
+        List<MultipleRequests> lookupPages = requests.stream()
+                .filter(r -> "matchingTherapyParticipants".equals(r.getName())).toList();
+        assertEquals(2, lookupPages.size(), "Only one paginated lookup is shared across the tabs and counts");
+        assertTrue(lookupPages.get(1).getRequest().source().toString().contains("\"after\":{\"participant_id\":\"P1\"}"));
     }
 
     @Test
-    void everyTherapyFilterJoinsTheSameNestedRecord() throws Exception {
+    void everyTherapyFilterAppliesToTheLookupAndNonTherapyFiltersStayOnTheTable() throws Exception {
         Map<String, List<String>> selected = new LinkedHashMap<>();
         THERAPY_FIELDS.keySet().forEach(arg -> selected.put(arg, List.of("value-" + arg)));
         StringBuilder args = new StringBuilder("sex: [\"Female\"]");
@@ -107,11 +121,67 @@ class TherapyRecordMatchingTest {
                   therapyOverview(%1$s) { participant_id }
                   searchParticipants(%1$s) { numberOfParticipants }
                 }
-                """.formatted(args), Map.of());
+                """.formatted(args), Map.of("matchingTherapyParticipants", participantPage("P1")));
 
-        for (String name : List.of("participantOverview", "numberOfParticipants", "therapyOverview")) {
-            assertTherapyFilters(named(requests, name), selected, Map.of("sex", List.of("Female")));
+        assertEquals(selected, topLevelTerms(named(requests, "matchingTherapyParticipants")));
+        for (String name : List.of("participantOverview", "numberOfParticipants")) {
+            assertEquals(Map.of("sex", List.of("Female"), "participant_id", List.of("P1")),
+                    topLevelTerms(named(requests, name)));
         }
+    }
+
+    @Test
+    void aliasOmittingATherapyFilterStillUsesTheRequestVariable() throws Exception {
+        List<MultipleRequests> requests = new ArrayList<>();
+        ExecutionResult result = run("""
+                query search($study_short_name: [String], $therapy_name: [String],
+                             $best_response_to_therapy: [String], $files_association: [String]) {
+                  filesTabCount: searchParticipants(study_short_name: $study_short_name
+                      best_response_to_therapy: $best_response_to_therapy association: $files_association) {
+                    numberOfFiles
+                  }
+                  participantOverview(study_short_name: $study_short_name therapy_name: $therapy_name
+                      best_response_to_therapy: $best_response_to_therapy) { participant_id }
+                }
+                """, Map.of("study_short_name", List.of("CMB"), "therapy_name", List.of("Lenalidomide"),
+                        "best_response_to_therapy", List.of("Complete Response"),
+                        "files_association", List.of("participant", "biospecimen")),
+                Map.of("matchingTherapyParticipants", participantPage("P1")), requests);
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+
+        assertEquals(Map.of("study_short_name", List.of("CMB"), "therapy_name", List.of("Lenalidomide"),
+                        "best_response_to_therapy", List.of("Complete Response")),
+                topLevelTerms(named(requests, "matchingTherapyParticipants")));
+        assertEquals(Map.of("study_short_name", List.of("CMB"), "participant_id", List.of("P1"),
+                        "association", List.of("participant", "biospecimen")),
+                topLevelTerms(named(requests, "numberOfFiles")));
+    }
+
+    @Test
+    void noMatchingTherapiesReturnsEmptyTabsAndZeroCountsWithoutSearchingOtherIndices() throws Exception {
+        List<MultipleRequests> requests = new ArrayList<>();
+        ExecutionResult result = run("""
+                {
+                  participantOverview(%1$s) { participant_id }
+                  searchParticipants(%1$s) { participants: numberOfParticipants numberOfFiles }
+                }
+                """.formatted(TICKET_ARGS), Map.of(), requests);
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+        assertEquals(Map.of("participantOverview", List.of(),
+                "searchParticipants", Map.of("participants", 0, "numberOfFiles", 0)), result.getData());
+        assertEquals(List.of("matchingTherapyParticipants"), requests.stream().map(MultipleRequests::getName).toList());
+    }
+
+    private static CompositeAggregation participantPage(String... ids) {
+        CompositeAggregation page = mock(CompositeAggregation.class);
+        List<CompositeAggregation.Bucket> buckets = new ArrayList<>();
+        for (String id : ids) {
+            CompositeAggregation.Bucket bucket = mock(CompositeAggregation.Bucket.class);
+            when(bucket.getKey()).thenReturn(Map.of("participant_id", id));
+            buckets.add(bucket);
+        }
+        doReturn(buckets).when(page).getBuckets();
+        return page;
     }
 
     @Test
@@ -368,6 +438,11 @@ class TherapyRecordMatchingTest {
 
     private static ExecutionResult run(String query, Map<String, Object> responses,
                                        List<MultipleRequests> captured) throws Exception {
+        return run(query, Map.of(), responses, captured);
+    }
+
+    private static ExecutionResult run(String query, Map<String, Object> variables, Map<String, Object> responses,
+                                       List<MultipleRequests> captured) throws Exception {
         ESService esService = mock(ESService.class);
         when(esService.<Object>elasticMultiSend(anyList())).thenAnswer(invocation -> {
             List<MultipleRequests> requests = invocation.getArgument(0);
@@ -377,13 +452,16 @@ class TherapyRecordMatchingTest {
                 String name = request.getName();
                 Object defaultResponse = name.startsWith("number") ? 0 : List.of();
                 if ("numberOfTherapyByDose".equals(name)) defaultResponse = 0L;
+                if ("matchingTherapyParticipants".equals(name) && !responses.containsKey(name)) {
+                    defaultResponse = participantPage();
+                }
                 result.put(name, responses.getOrDefault(name, defaultResponse));
             }
             return result;
         });
         GraphQL graphQL = GraphQL.newGraphQL(new SchemaGenerator().makeExecutableSchema(
                 schema(), new PrivateESDataFetcher(esService).buildRuntimeWiring())).build();
-        return graphQL.execute(query);
+        return graphQL.execute(graphql.ExecutionInput.newExecutionInput(query).variables(variables).build());
     }
 
     private static TypeDefinitionRegistry schema() throws Exception {

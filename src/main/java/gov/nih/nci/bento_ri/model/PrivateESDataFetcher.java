@@ -11,8 +11,10 @@ import gov.nih.nci.bento.model.search.query.QueryFactory;
 import gov.nih.nci.bento.model.search.query.QueryParam;
 import gov.nih.nci.bento.model.search.yaml.YamlQueryFactory;
 import gov.nih.nci.bento.service.ESService;
+import graphql.schema.DataFetcher;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.GraphQLArgument;
+import graphql.schema.SelectedField;
 import graphql.schema.idl.RuntimeWiring;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -31,21 +33,38 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
     private static final Logger logger = LogManager.getLogger(PrivateESDataFetcher.class);
     private static final String STUDY_END_POINT = "/study/_search";
     private static final String THERAPY_ROW_COUNT = "numberOfTherapyByDose";
+    private static final Set<String> PARTICIPANT_TAB_COUNTS = Set.of(
+            "numberOfParticipants", "numberOfSpecimens", "numberOfFiles");
     private static final TherapyDisplayFieldFetcher THERAPY_DISPLAY_FIELD_FETCHER =
             new TherapyDisplayFieldFetcher();
     private final YamlQueryFactory yamlQueryFactory;
+    private final TherapyParticipantScope therapyParticipantScope;
     private final TypeMapperService typeMapper = new TypeMapperImpl();
 
     public PrivateESDataFetcher(ESService esService) {
         super(esService);
         yamlQueryFactory = new YamlQueryFactory(esService);
+        therapyParticipantScope = new TherapyParticipantScope(esService);
     }
 
     @Override
     public RuntimeWiring buildRuntimeWiring() throws IOException {
+        Map<String, DataFetcher> queries = yamlQueryFactory.createYamlQueries(Const.ES_ACCESS_TYPE.PRIVATE);
+        for (String name : List.of("participantOverview", "biospecimenOverview", "fileOverview",
+                "participant_data_files", "biospecimen_data_files")) {
+            DataFetcher<?> table = queries.get(name);
+            queries.put(name, env -> {
+                DataFetchingEnvironment scoped = therapyParticipantScope.scope(env);
+                return scoped == null ? List.of() : table.get(scoped);
+            });
+        }
+        DataFetcher<?> facets = queries.get("searchParticipants");
+        DataFetcher<?> tabCounts = queries.remove("participantTabCounts");
+        queries.put("searchParticipants", env -> searchParticipants(env, facets, tabCounts));
+
         return RuntimeWiring.newRuntimeWiring()
                 .type(newTypeWiring("QueryType")
-                        .dataFetchers(yamlQueryFactory.createYamlQueries(Const.ES_ACCESS_TYPE.PRIVATE))
+                        .dataFetchers(queries)
                         .dataFetcher("numberOfPrograms", env -> getNodeCount(PROGRAMS_COUNT_END_POINT))
                         .dataFetcher("numberOfStudies", env -> getNodeCount(STUDIES_COUNT_END_POINT))
                         .dataFetcher("numberOfSubjects", env -> getNodeCount(SUBJECTS_COUNT_END_POINT))
@@ -83,6 +102,31 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                         .dataFetcher("ctep_disease_term", THERAPY_DISPLAY_FIELD_FETCHER)
                 )
                 .build();
+    }
+
+    private Map<String, Object> searchParticipants(DataFetchingEnvironment env, DataFetcher<?> facets,
+                                                    DataFetcher<?> tabCounts) throws Exception {
+        List<String> selected = env.getSelectionSet().getImmediateFields().stream()
+                .map(SelectedField::getName).toList();
+        Map<String, Object> result = new HashMap<>();
+        if (selected.stream().anyMatch(name -> !PARTICIPANT_TAB_COUNTS.contains(name)
+                && !THERAPY_ROW_COUNT.equals(name) && !"__typename".equals(name))) {
+            mergeResults(result, facets.get(env));
+        }
+        if (selected.stream().anyMatch(PARTICIPANT_TAB_COUNTS::contains)) {
+            DataFetchingEnvironment scoped = therapyParticipantScope.scope(env);
+            if (scoped == null) {
+                PARTICIPANT_TAB_COUNTS.forEach(name -> result.put(name, 0));
+            } else {
+                mergeResults(result, tabCounts.get(scoped));
+            }
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void mergeResults(Map<String, Object> result, Object groupResult) {
+        result.putAll((Map<String, Object>) groupResult);
     }
 
     private Long countTherapyRows(DataFetchingEnvironment env) throws IOException {

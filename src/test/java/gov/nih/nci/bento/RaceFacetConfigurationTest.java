@@ -63,9 +63,8 @@ class RaceFacetConfigurationTest {
 
     @Test
     void raceFacetAndParticipantTotalRetainTheirOwnAggregationFields() throws Exception {
-        List<Map<String, Object>> fields = entries(named(
-                entries(load("yaml/facet_search_es.yml").get("queries")),
-                "name", "searchParticipants").get("returnFields"));
+        List<Map<String, Object>> queries = entries(load("yaml/facet_search_es.yml").get("queries"));
+        List<Map<String, Object>> fields = entries(named(queries, "name", "searchParticipants").get("returnFields"));
         Map<?, ?> race = (Map<?, ?>) named(fields, "name", "participantCountByRace").get("filter");
         Map<?, ?> excludingRace = (Map<?, ?>) named(fields, "name", "filterParticipantCountByRace").get("filter");
         assertEquals("aggregation", race.get("type"));
@@ -73,7 +72,8 @@ class RaceFacetConfigurationTest {
         assertNotEquals(true, race.get("ignoreSelectedField"));
         assertEquals("race", excludingRace.get("selectedField"));
         assertEquals(true, excludingRace.get("ignoreSelectedField"));
-        Map<String, Object> total = named(fields, "name", "numberOfParticipants");
+        Map<String, Object> total = named(entries(named(queries, "name", "participantTabCounts").get("returnFields")),
+                "name", "numberOfParticipants");
         assertEquals("participant_id", ((Map<?, ?>) total.get("filter")).get("selectedField"));
         assertEquals("count_bucket_keys", ((Map<?, ?>) total.get("result")).get("method"));
         Map<?, ?> combined = (Map<?, ?>) named(fields, "name", "racesAndEthnicities").get("filter");
