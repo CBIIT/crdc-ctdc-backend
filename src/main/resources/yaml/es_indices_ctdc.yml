@@ -471,29 +471,26 @@ Indices:
       MATCH (sb:participant)
       WITH COUNT(sb) AS participantcount, dataFileByType, dataFileCount
 
-      MATCH (therapy:therapy)
+      OPTIONAL MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category IS NOT NULL 
-      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
-      WITH participantcount, dataFileByType, dataFileCount, trim(drug) AS drug
-      WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount,
-          COUNT(DISTINCT drug) AS therapyCount
+          COLLECT([drug IN split(replace(toString(therapy.therapy_name), ',', '|'), '|') WHERE trim(drug) <> '' | trim(drug)]) AS drugs
+      WITH participantcount, dataFileByType, dataFileCount,
+          size(apoc.coll.toSet(apoc.coll.flatten(drugs))) AS therapyCount
 
-      MATCH (therapy:therapy)
+      OPTIONAL MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category = 'Non-Targeted'
-      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
-      WITH participantcount, dataFileByType, dataFileCount, therapyCount, trim(drug) AS drug
-      WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount, therapyCount,
-          COUNT(DISTINCT drug) AS nonTargetedTherapyCount
+          COLLECT([drug IN split(replace(toString(therapy.therapy_name), ',', '|'), '|') WHERE trim(drug) <> '' | trim(drug)]) AS drugs
+      WITH participantcount, dataFileByType, dataFileCount, therapyCount,
+          size(apoc.coll.toSet(apoc.coll.flatten(drugs))) AS nonTargetedTherapyCount
 
-      MATCH (therapy:therapy)
+      OPTIONAL MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category = 'Targeted' 
-      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
-      WITH participantcount, dataFileByType, dataFileCount, therapyCount, nonTargetedTherapyCount, trim(drug) AS drug
-      WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount, therapyCount, nonTargetedTherapyCount,
-          COUNT(DISTINCT drug) AS targetedTherapyCount
+          COLLECT([drug IN split(replace(toString(therapy.therapy_name), ',', '|'), '|') WHERE trim(drug) <> '' | trim(drug)]) AS drugs
+      WITH participantcount, dataFileByType, dataFileCount, therapyCount, nonTargetedTherapyCount,
+          size(apoc.coll.toSet(apoc.coll.flatten(drugs))) AS targetedTherapyCount
 
       
       MATCH (diag:diagnosis)

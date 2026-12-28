@@ -88,6 +88,36 @@ public class TherapyNameFilterConfigurationTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void homePageTherapyCountsPreserveRowsWithNoDrugTokens() {
+        Map<String, Object> yamlConfig;
+        try (InputStream inputStream = ClassLoader.getSystemResourceAsStream("yaml/es_indices_ctdc.yml")) {
+            assertNotNull(inputStream, "Index configuration should be present");
+            yamlConfig = new Yaml().load(inputStream);
+        } catch (Exception e) {
+            throw new AssertionError("Unable to load index configuration", e);
+        }
+
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) yamlConfig.get("Indices");
+        Map<String, Object> homePage = indices.stream()
+                .filter(index -> "home_page".equals(index.get("index_name")))
+                .findFirst().orElseThrow(() -> new AssertionError("home_page index is missing"));
+        String query = homePage.get("cypher_query").toString().replaceAll("\\s+", " ");
+        String[] stages = query.split("OPTIONAL MATCH \\(therapy:therapy\\)");
+        assertEquals(4, stages.length, "Each therapy count must preserve the incoming row");
+        String[] counts = {"therapyCount", "nonTargetedTherapyCount", "targetedTherapyCount"};
+        String[] categories = {"therapy.therapy_category IS NOT NULL", "therapy.therapy_category = 'Non-Targeted'",
+                "therapy.therapy_category = 'Targeted'"};
+        for (int i = 0; i < counts.length; i++) {
+            assertTrue(stages[i + 1].contains(categories[i]));
+            assertTrue(stages[i + 1].contains("COLLECT([drug IN split(replace(toString(therapy.therapy_name), "
+                    + "',', '|'), '|') WHERE trim(drug) <> '' | trim(drug)]) AS drugs"));
+            assertTrue(stages[i + 1].contains("size(apoc.coll.toSet(apoc.coll.flatten(drugs))) AS " + counts[i]));
+            assertFalse(stages[i + 1].contains("UNWIND"), "Empty token lists must not remove the metric row");
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void therapyFacetAggregationsUseTherapyName() {
         Map<String, Object> yamlConfig;
         Yaml yaml = new Yaml();
