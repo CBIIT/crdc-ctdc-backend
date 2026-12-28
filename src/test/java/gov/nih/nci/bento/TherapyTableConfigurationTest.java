@@ -133,6 +133,8 @@ public class TherapyTableConfigurationTest {
         Map<String, Object> filter = (Map<String, Object>) query.get("filter");
         assertEquals("pagination", filter.get("type"));
         assertEquals(sort, filter.get("defaultSortField"));
+        assertEquals("therapy_string", ((Map<String, Object>) filter.get("alternativeSortField")).get("therapy_name"),
+                name + " should sort by the submitted therapy name");
         assertEquals("object_array", ((Map<String, Object>) query.get("result")).get("type"));
     }
 
