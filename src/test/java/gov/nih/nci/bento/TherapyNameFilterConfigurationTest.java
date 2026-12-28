@@ -77,8 +77,9 @@ public class TherapyNameFilterConfigurationTest {
                 .filter(index -> "tab_participants".equals(index.get("index_name")))
                 .findFirst().orElseThrow(() -> new AssertionError("tab_participants index is missing"));
         String cypher = (String) participants.get("cypher_query");
-        assertTrue(cypher.contains("apoc.coll.sort(cleaned_tt) AS therapy"),
-                "participant therapy_name should use the same sorted names as therapy_string");
+        assertTrue(cypher.contains("apoc.coll.sort(apoc.coll.toSet([d IN apoc.coll.flatten([n IN cleaned_tt | "
+                        + "split(n, '|')]) WHERE trim(d) <> '' | trim(d)])) AS therapy"),
+                "participant therapy_name should hold the sorted pipe-split therapies");
         assertTrue(cypher.contains("apoc.text.join(apoc.coll.sort(cleaned_tt), '|')"),
                 "participant therapy_string should join the sorted names");
         assertTrue(cypher.contains("therapy AS therapy_name"),

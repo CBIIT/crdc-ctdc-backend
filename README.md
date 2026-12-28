@@ -140,6 +140,22 @@ the updated facets and filters: `widgets_facets_counts`, `tab_participants`,
 Restarting the API or reindexing old OpenSearch documents without rerunning the
 Neo4j projections does not normalize previously indexed values.
 
+## CTDC Therapy facet
+
+Therapy names are normalized the same way as race. Every index projection splits
+`therapy.therapy_name` on `|`, trims, deduplicates, and drops empty entries, so the
+indexed `therapy_name` keyword field holds individual therapies (for example,
+`Lenalidomide|Dexamethasone` indexes `Lenalidomide` and `Dexamethasone`). The
+`participantCountByTherapy`, `therapyCountByTherapy`, `numberOfTherapies` and home
+page therapy counts therefore count each therapy once, and filtering by one therapy
+matches records that list it in a combination. `therapy_string` keeps the submitted
+name; `therapyOverview` and `therapy_data_files` return it as `therapy_name`. Rows
+are not expanded, so therapy counts may sum to more than the row total.
+
+Reload `home_page`, `widgets_facets_counts`, `tab_therapies`, `therapy_data_file`,
+`tab_participants`, `tab_biospecimens`, `tab_data_files`, `cart_data_files`,
+`biospecimen_data_file`, and `study_file_overview` from Neo4j to apply this.
+
 Run the configuration/query regressions with
 `mvn -Dtest=RaceFacetConfigurationTest test`. To also verify mixed scalar/list
 fixtures, actual bucket counts, totals, and multiselect against **disposable**

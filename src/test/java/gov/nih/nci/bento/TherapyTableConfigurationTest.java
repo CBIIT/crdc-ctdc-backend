@@ -145,7 +145,7 @@ public class TherapyTableConfigurationTest {
 
         ObjectTypeDefinition searchResult = schema().getType("SearchResult", ObjectTypeDefinition.class).orElseThrow();
         Map<String, Map<String, Object>> counts = Map.of(
-                "numberOfTherapies", Map.of("index", "widgets_facets_counts", "selectedField", "therapy_name",
+                "numberOfTherapies", Map.of("index", "tab_therapies", "selectedField", "therapy_name",
                         "type", "int", "method", "count_bucket_keys"));
         counts.forEach((name, expected) -> {
             Map<String, Object> count = fields.stream().filter(f -> name.equals(f.get("name")))

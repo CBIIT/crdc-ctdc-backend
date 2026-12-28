@@ -37,6 +37,9 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
             "numberOfParticipants", "numberOfSpecimens", "numberOfFiles");
     private static final TherapyDisplayFieldFetcher THERAPY_DISPLAY_FIELD_FETCHER =
             new TherapyDisplayFieldFetcher();
+    // therapy_name is indexed as pipe-split drugs for filtering and counts; rows display the submitted name.
+    private static final DataFetcher<Object> SUBMITTED_THERAPY_NAME =
+            env -> ((Map<?, ?>) env.getSource()).get("therapy_string");
     private final YamlQueryFactory yamlQueryFactory;
     private final TherapyParticipantScope therapyParticipantScope;
     private final TypeMapperService typeMapper = new TypeMapperImpl();
@@ -94,8 +97,10 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                 )
                 .type(newTypeWiring("TherapyOverview")
                         .dataFetcher("ctep_disease_term", THERAPY_DISPLAY_FIELD_FETCHER)
+                        .dataFetcher("therapy_name", SUBMITTED_THERAPY_NAME)
                 )
                 .type(newTypeWiring("TherapyDataFile")
+                        .dataFetcher("therapy_name", SUBMITTED_THERAPY_NAME)
                         .dataFetcher("study_short_name", THERAPY_DISPLAY_FIELD_FETCHER)
                         .dataFetcher("program_name", THERAPY_DISPLAY_FIELD_FETCHER)
                         .dataFetcher("program_short_name", THERAPY_DISPLAY_FIELD_FETCHER)

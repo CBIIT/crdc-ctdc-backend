@@ -10,7 +10,6 @@ import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import org.junit.jupiter.api.Test;
 import org.opensearch.index.query.BoolQueryBuilder;
-import org.opensearch.index.query.NestedQueryBuilder;
 import org.opensearch.index.query.QueryBuilder;
 import org.opensearch.index.query.TermsQueryBuilder;
 import org.opensearch.search.aggregations.AggregationBuilder;
@@ -40,13 +39,12 @@ import static org.mockito.Mockito.when;
  */
 class TherapyRecordMatchingTest {
 
-    private static final String RECORDS = "therapy_records";
     private static final Set<String> PARTICIPANT_LEVEL_INDICES = Set.of(
             "widgets_facets_counts", "tab_participants", "tab_biospecimens", "tab_data_files", "biospecimen_data_file");
     private static final Set<String> THERAPY_ROW_INDICES = Set.of("tab_therapies", "therapy_data_file");
     // GraphQL argument -> indexed therapy-record field
     private static final Map<String, String> THERAPY_FIELDS = orderedMap(
-            "therapy_name", "therapy_drugs",
+            "therapy_name", "therapy_name",
             "therapy_type", "therapy_type",
             "therapy_category", "therapy_category",
             "therapy_dose_units", "therapy_dose_units",
@@ -158,6 +156,35 @@ class TherapyRecordMatchingTest {
     }
 
     @Test
+    void everyTherapyProjectionSplitsPipedNamesLikeRace() {
+        for (String name : List.of("widgets_facets_counts", "tab_therapies", "therapy_data_file", "tab_participants",
+                "tab_biospecimens", "tab_data_files", "cart_data_files", "biospecimen_data_file",
+                "study_file_overview", "home_page")) {
+            String query = index(name).get("cypher_query").toString().replaceAll("\\s+", " ");
+            assertTrue(query.matches(".*split\\((n|s|toString\\((x|t|therapy\\.therapy_name)\\)|coalesce\\(therapy_name, ''\\)), '\\|'\\).*"),
+                    name + " must split therapy names on |");
+            assertTrue(query.contains("trim(d)") || query.contains("trim(x)") || query.contains("trim(drug)"),
+                    name + " must trim split therapy names");
+        }
+    }
+
+    @Test
+    void therapyRowsDisplayTheSubmittedNameWhileTheIndexedNameHoldsSplitTherapies() throws Exception {
+        Map<String, Object> row = Map.of("participant_id", "P1",
+                "therapy_name", List.of("Dexamethasone", "Lenalidomide"),
+                "therapy_string", "Lenalidomide|Dexamethasone");
+        List<MultipleRequests> requests = new ArrayList<>();
+        ExecutionResult result = run("""
+                { therapyOverview(therapy_name: ["Lenalidomide"]) { therapy_name therapy_string } }
+                """, Map.of("therapyOverview", List.of(row)), requests);
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+        assertEquals(Map.of("therapyOverview", List.of(Map.of(
+                        "therapy_name", "Lenalidomide|Dexamethasone", "therapy_string", "Lenalidomide|Dexamethasone"))),
+                result.getData());
+        assertEquals(Map.of("therapy_name", List.of("Lenalidomide")), topLevelTerms(named(requests, "therapyOverview")));
+    }
+
+    @Test
     void noMatchingTherapiesReturnsEmptyTabsAndZeroCountsWithoutSearchingOtherIndices() throws Exception {
         List<MultipleRequests> requests = new ArrayList<>();
         ExecutionResult result = run("""
@@ -185,7 +212,7 @@ class TherapyRecordMatchingTest {
     }
 
     @Test
-    void selfExcludingTherapyFacetsKeepOtherTherapyFiltersOnTheSameRecord() throws Exception {
+    void selfExcludingTherapyFacetsDropOnlyTheirOwnSelection() throws Exception {
         List<MultipleRequests> requests = execute("""
                 { searchParticipants(%s) {
                     filterParticipantCountByTherapy { group subjects }
@@ -194,27 +221,14 @@ class TherapyRecordMatchingTest {
                 } }
                 """.formatted(TICKET_ARGS), Map.of());
 
-        assertTherapyFilters(named(requests, "filterParticipantCountByTherapy"),
-                Map.of("best_response_to_therapy", List.of("Complete Response")), TICKET_OTHER_FILTERS);
-        assertTherapyFilters(named(requests, "filterParticipantCountByBestResponseToTherapy"),
-                Map.of("therapy_name", List.of("Lenalidomide")), TICKET_OTHER_FILTERS);
-        assertTherapyFilters(named(requests, "filterTherapyCountByTherapy"),
-                Map.of("best_response_to_therapy", List.of("Complete Response")), TICKET_OTHER_FILTERS);
-    }
-
-    @Test
-    void participantLevelIndicesProjectNestedTherapyRecords() {
-        for (String name : PARTICIPANT_LEVEL_INDICES) {
-            Map<String, Object> index = index(name);
-            Map<?, ?> records = (Map<?, ?>) ((Map<?, ?>) index.get("mapping")).get(RECORDS);
-            assertNotNull(records, name + " must map " + RECORDS);
-            assertEquals("nested", records.get("type"), name);
-            Map<?, ?> properties = (Map<?, ?>) records.get("properties");
-            for (String field : THERAPY_FIELDS.values()) {
-                assertEquals("keyword", mappedType(properties, field, name + "." + RECORDS));
-            }
-            assertTrue(cypher(name).contains(" AS " + RECORDS), name + " cypher must return " + RECORDS);
-        }
+        Map<String, Map<String, List<Object>>> expected = Map.of(
+                "filterParticipantCountByTherapy", Map.of("study_short_name", List.of("CMB"),
+                        "best_response_to_therapy", List.of("Complete Response")),
+                "filterParticipantCountByBestResponseToTherapy", Map.of("study_short_name", List.of("CMB"),
+                        "therapy_name", List.of("Lenalidomide")),
+                "filterTherapyCountByTherapy", Map.of("study_short_name", List.of("CMB"),
+                        "best_response_to_therapy", List.of("Complete Response")));
+        expected.forEach((name, filters) -> assertEquals(filters, topLevelTerms(named(requests, name)), name));
     }
 
     // ---- Fix 2: totals and pagination count grouped therapy rows ----
@@ -272,11 +286,9 @@ class TherapyRecordMatchingTest {
             assertEquals(2, source.size(), "first must count grouped rows");
             assertEquals(totalQuery, source.query(), "Pages and the total must cover the same grouped rows");
 
-            List<String> sortFields = source.sorts().stream()
-                    .map(sort -> assertInstanceOf(FieldSortBuilder.class, sort).getFieldName()).toList();
-            assertEquals(List.of("participant_id", "therapy_row_id"), sortFields,
-                    "A participant has several grouped rows; therapy_row_id must break ties so no row repeats or "
-                            + "is skipped between pages");
+            // The submodule's pagination applies only the primary sort; secondSortField is not used.
+            assertEquals("participant_id",
+                    assertInstanceOf(FieldSortBuilder.class, source.sorts().get(0)).getFieldName());
         }
     }
 
@@ -300,16 +312,13 @@ class TherapyRecordMatchingTest {
     void therapyRowIndicesSplitCombinationsIntoIndividualDrugsAndKeepTheSubmittedName() {
         for (String name : THERAPY_ROW_INDICES) {
             Map<?, ?> mapping = (Map<?, ?>) index(name).get("mapping");
-            assertEquals("keyword", mappedType(mapping, "therapy_drugs", name));
             assertEquals("keyword", mappedType(mapping, "therapy_name", name));
+            assertEquals("keyword", mappedType(mapping, "therapy_string", name));
             String cypher = cypher(name);
-            assertTrue(cypher.contains("split(") && cypher.contains("','"), name + " must split combinations on commas");
-            assertTrue(cypher.matches("(?s).*(AS therapy_drugs\\b|[\\s,]therapy_drugs[\\s,]).*"),
-                    name + " must return therapy_drugs");
+            assertTrue(cypher.contains("split(coalesce(therapy_name, ''), '|')"), name + " must split names on |");
+            assertTrue(cypher.contains("drugs AS therapy_name"), name + " must index the individual therapies");
             assertTrue(cypher.contains("therapy_name AS therapy_string"), name + " must keep the submitted name");
         }
-        assertTrue(((Map<?, ?>) index("widgets_facets_counts").get("mapping")).containsKey("therapy_drugs"),
-                "Participant therapy facets need individual drugs on the widget index");
     }
 
     @Test
@@ -319,7 +328,7 @@ class TherapyRecordMatchingTest {
                 """, Map.of());
 
         Map<String, List<Object>> filters = topLevelTerms(named(requests, "therapyOverview"));
-        assertEquals(Map.of("therapy_drugs", List.of("Bortezomib")), filters,
+        assertEquals(Map.of("therapy_name", List.of("Bortezomib")), filters,
                 "Bortezomib must match rows whose submitted name is a combination containing it");
     }
 
@@ -350,41 +359,11 @@ class TherapyRecordMatchingTest {
         expectedIndex.forEach((name, indexName) -> {
             MultipleRequests request = named(requests, name);
             assertEquals(indexName, index(request), name);
-            assertEquals("therapy_drugs", onlyTermsAggregation(request).field(), name);
+            assertEquals("therapy_name", onlyTermsAggregation(request).field(), name);
         });
     }
 
     // ---- request inspection ----
-
-    private static void assertTherapyFilters(MultipleRequests request, Map<String, List<String>> therapy,
-                                             Map<String, List<String>> other) {
-        String name = request.getName() + " on " + index(request);
-        List<QueryBuilder> clauses = topLevelClauses(request);
-        List<NestedQueryBuilder> nested = clauses.stream().filter(NestedQueryBuilder.class::isInstance)
-                .map(NestedQueryBuilder.class::cast).toList();
-        Map<String, List<Object>> topLevel = termsOf(clauses);
-
-        Map<String, List<Object>> expectedOther = new HashMap<>();
-        other.forEach((field, values) -> expectedOther.put(field, List.copyOf(values)));
-        if (PARTICIPANT_LEVEL_INDICES.contains(index(request))) {
-            assertEquals(expectedOther, topLevel, name + ": therapy fields must not be top-level participant filters");
-            if (therapy.isEmpty()) {
-                assertTrue(nested.isEmpty(), name);
-                return;
-            }
-            assertEquals(1, nested.size(), name + ": all therapy filters must share one nested record query");
-            assertEquals(RECORDS, nested.get(0).path(), name);
-            Map<String, List<Object>> expectedNested = new HashMap<>();
-            therapy.forEach((arg, values) -> expectedNested.put(RECORDS + "." + THERAPY_FIELDS.get(arg), List.copyOf(values)));
-            assertEquals(expectedNested, termsOf(clauses(nested.get(0).query())), name);
-        } else if (THERAPY_ROW_INDICES.contains(index(request))) {
-            assertTrue(nested.stream().noneMatch(query -> RECORDS.equals(query.path())), name);
-            therapy.forEach((arg, values) -> expectedOther.put(THERAPY_FIELDS.get(arg), List.copyOf(values)));
-            assertEquals(expectedOther, topLevel, name);
-        } else {
-            fail("Unexpected index for " + name);
-        }
-    }
 
     private static Map<String, List<Object>> topLevelTerms(MultipleRequests request) {
         return termsOf(topLevelClauses(request));

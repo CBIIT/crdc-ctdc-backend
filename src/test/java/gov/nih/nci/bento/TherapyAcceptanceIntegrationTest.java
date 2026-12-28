@@ -53,7 +53,7 @@ class TherapyAcceptanceIntegrationTest {
 
         JsonArray therapyRows = data.getAsJsonArray("therapyOverview");
         Set<String> therapyParticipants = participants(therapyRows);
-        assertEquals(92, therapyRows.size());
+        assertEquals(91, therapyRows.size());
         assertEquals(33, therapyParticipants.size());
         assertEquals(therapyParticipants, participants(data.getAsJsonArray("participantOverview")),
                 "Participants tab must contain exactly the therapy tab participants");
@@ -65,7 +65,7 @@ class TherapyAcceptanceIntegrationTest {
         assertEquals(33, counts.get("numberOfParticipants").getAsInt());
         assertEquals(343, counts.get("numberOfSpecimens").getAsInt());
         assertEquals(65, counts.get("numberOfFiles").getAsInt());
-        assertEquals(92, counts.get("numberOfTherapyByDose").getAsInt());
+        assertEquals(91, counts.get("numberOfTherapyByDose").getAsInt());
     }
 
     @Test
@@ -106,7 +106,7 @@ class TherapyAcceptanceIntegrationTest {
     }
 
     @Test
-    void selectingBortezomibIncludesCombinationsWithoutFrontendExpansion() throws Exception {
+    void selectingBortezomibMatchesOnlyItsOwnRowsBecauseNamesSplitOnPipesOnly() throws Exception {
         JsonObject data = query("""
                 {
                   therapyOverview(therapy_name: ["Bortezomib"] first: 10000) { participant_id therapy_name }
@@ -115,27 +115,28 @@ class TherapyAcceptanceIntegrationTest {
                 """);
         JsonArray rows = data.getAsJsonArray("therapyOverview");
         Set<String> participants = participants(rows);
-        assertEquals(460, rows.size());
-        assertEquals(212, participants.size());
-        assertTrue(participants.contains("MSB-03226"));
+        assertEquals(456, rows.size());
+        assertEquals(208, participants.size());
+        assertFalse(participants.contains("MSB-03226"), "Comma-joined combinations are not split");
         assertTrue(StreamSupport.stream(rows.spliterator(), false)
-                        .anyMatch(row -> row.getAsJsonObject().get("therapy_name").getAsString().contains(",")),
-                "Combination names must still be displayed as submitted");
+                        .allMatch(row -> row.getAsJsonObject().get("therapy_name").getAsString().equals("Bortezomib")),
+                "Only rows submitted as Bortezomib match");
         JsonObject counts = data.getAsJsonObject("searchParticipants");
-        assertEquals(460, counts.get("numberOfTherapyByDose").getAsInt());
-        assertEquals(212, counts.get("numberOfParticipants").getAsInt());
+        assertEquals(456, counts.get("numberOfTherapyByDose").getAsInt());
+        assertEquals(208, counts.get("numberOfParticipants").getAsInt());
     }
 
     @Test
-    void therapyFacetReturnsIndividualDrugBucketsCountingRows() throws Exception {
+    void therapyFacetSplitsPipedNamesAndKeepsCommaCombinationsWhole() throws Exception {
         JsonArray buckets = query("{ searchParticipants { therapyCountByTherapy { group subjects } } }")
                 .getAsJsonObject("searchParticipants").getAsJsonArray("therapyCountByTherapy");
         Map<String, Integer> counts = StreamSupport.stream(buckets.spliterator(), false)
                 .map(JsonElement::getAsJsonObject)
                 .collect(Collectors.toMap(b -> b.get("group").getAsString(), b -> b.get("subjects").getAsInt()));
-        assertEquals(199, counts.size());
-        assertTrue(counts.keySet().stream().noneMatch(group -> group.contains(",")), "Buckets must be individual drugs");
-        assertEquals(460, counts.get("Bortezomib"));
+        assertEquals(250, counts.size());
+        assertTrue(counts.keySet().stream().noneMatch(group -> group.contains("|")), "Piped names must be split");
+        assertTrue(counts.keySet().stream().anyMatch(group -> group.contains(",")), "Comma combinations stay whole");
+        assertEquals(456, counts.get("Bortezomib"));
     }
 
     private Set<String> participants(JsonArray rows) {
