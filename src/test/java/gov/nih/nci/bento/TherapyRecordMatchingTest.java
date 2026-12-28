@@ -156,13 +156,13 @@ class TherapyRecordMatchingTest {
     }
 
     @Test
-    void everyTherapyProjectionSplitsPipedNamesLikeRace() {
+    void everyTherapyProjectionSplitsCommaAndPipedNames() {
         for (String name : List.of("widgets_facets_counts", "tab_therapies", "therapy_data_file", "tab_participants",
                 "tab_biospecimens", "tab_data_files", "cart_data_files", "biospecimen_data_file",
                 "study_file_overview", "home_page")) {
             String query = index(name).get("cypher_query").toString().replaceAll("\\s+", " ");
-            assertTrue(query.matches(".*split\\((n|s|toString\\((x|t|therapy\\.therapy_name)\\)|coalesce\\(therapy_name, ''\\)), '\\|'\\).*"),
-                    name + " must split therapy names on |");
+            assertTrue(query.matches(".*split\\(replace\\((n|s|toString\\((x|t|therapy\\.therapy_name)\\)|coalesce\\(therapy_name, ''\\)), ',', '\\|'\\), '\\|'\\).*"),
+                    name + " must split therapy names on comma and |");
             assertTrue(query.contains("trim(d)") || query.contains("trim(x)") || query.contains("trim(drug)"),
                     name + " must trim split therapy names");
         }
@@ -315,7 +315,8 @@ class TherapyRecordMatchingTest {
             assertEquals("keyword", mappedType(mapping, "therapy_name", name));
             assertEquals("keyword", mappedType(mapping, "therapy_string", name));
             String cypher = cypher(name);
-            assertTrue(cypher.contains("split(coalesce(therapy_name, ''), '|')"), name + " must split names on |");
+            assertTrue(cypher.contains("split(replace(coalesce(therapy_name, ''), ',', '|'), '|')"),
+                    name + " must split names on comma and |");
             assertTrue(cypher.contains("drugs AS therapy_name"), name + " must index the individual therapies");
             assertTrue(cypher.contains("therapy_name AS therapy_string"), name + " must keep the submitted name");
         }

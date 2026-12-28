@@ -473,7 +473,7 @@ Indices:
 
       MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category IS NOT NULL 
-      UNWIND split(toString(therapy.therapy_name), '|') AS drug
+      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
       WITH participantcount, dataFileByType, dataFileCount, trim(drug) AS drug
       WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount,
@@ -481,7 +481,7 @@ Indices:
 
       MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category = 'Non-Targeted'
-      UNWIND split(toString(therapy.therapy_name), '|') AS drug
+      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
       WITH participantcount, dataFileByType, dataFileCount, therapyCount, trim(drug) AS drug
       WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount, therapyCount,
@@ -489,7 +489,7 @@ Indices:
 
       MATCH (therapy:therapy)
       WHERE therapy.therapy_name IS NOT NULL AND trim(toString(therapy.therapy_name)) <> '' AND therapy.therapy_category = 'Targeted' 
-      UNWIND split(toString(therapy.therapy_name), '|') AS drug
+      UNWIND split(replace(toString(therapy.therapy_name), ',', '|'), '|') AS drug
       WITH participantcount, dataFileByType, dataFileCount, therapyCount, nonTargetedTherapyCount, trim(drug) AS drug
       WHERE drug <> ''
       WITH participantcount, dataFileByType, dataFileCount, therapyCount, nonTargetedTherapyCount,
@@ -671,7 +671,7 @@ Indices:
           dose_units,
           frequencies
         RETURN
-          apoc.coll.toSet([d IN apoc.coll.flatten([n IN names | split(n, '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy,
+          apoc.coll.toSet([d IN apoc.coll.flatten([n IN names | split(replace(n, ',', '|'), '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy,
           [e IN grouped | e.id] AS therapy_record_id,
         CASE
           WHEN size(names) > 0 THEN apoc.text.join(apoc.coll.sort(names), '|')
@@ -992,7 +992,7 @@ Indices:
         count(DISTINCT therapy) AS dose_records,
         collect(DISTINCT therapy.therapy_type) AS therapy_types
       WITH *,
-        [drug IN split(coalesce(therapy_name, ''), '|')
+        [drug IN split(replace(coalesce(therapy_name, ''), ',', '|'), '|')
           WHERE trim(drug) <> '' | trim(drug)] AS drugs
       RETURN
         'therapies' AS type,
@@ -1390,7 +1390,7 @@ Indices:
         count(DISTINCT therapy) AS dose_records,
         collect(DISTINCT therapy.therapy_type) AS therapy_types
       WITH *,
-        [drug IN split(coalesce(therapy_name, ''), '|')
+        [drug IN split(replace(coalesce(therapy_name, ''), ',', '|'), '|')
           WHERE trim(drug) <> '' | trim(drug)] AS drugs
       RETURN
         'therapies' AS type,
@@ -1779,7 +1779,7 @@ Indices:
         therapy_types AS cleaned_types,
         therapy_dose_units,
         therapy_frequencies
-        RETURN apoc.coll.sort(apoc.coll.toSet([d IN apoc.coll.flatten([n IN cleaned_tt | split(n, '|')]) WHERE trim(d) <> '' | trim(d)])) AS therapy,
+        RETURN apoc.coll.sort(apoc.coll.toSet([d IN apoc.coll.flatten([n IN cleaned_tt | split(replace(n, ',', '|'), '|')]) WHERE trim(d) <> '' | trim(d)])) AS therapy,
           cleaned_responses AS best_response_to_therapy,
           cleaned_current_responses AS current_response_to_therapy,
           cleaned_categories AS therapy_category,
@@ -2101,7 +2101,7 @@ Indices:
         ] AS frequencies
         WITH apoc.coll.toSet(ts) AS dedup, apoc.coll.toSet(responses) AS best_responses, apoc.coll.toSet(current_responses) AS current_responses_set, apoc.coll.toSet(categories) AS therapy_categories, apoc.coll.toSet(types) AS therapy_types, apoc.coll.toSet(dose_units) AS therapy_dose_units, apoc.coll.toSet(frequencies) AS therapy_frequencies
         RETURN
-          apoc.coll.toSet([d IN apoc.coll.flatten([n IN dedup | split(n, '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy,
+          apoc.coll.toSet([d IN apoc.coll.flatten([n IN dedup | split(replace(n, ',', '|'), '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy,
           best_responses                                             AS best_response_to_therapy,
           current_responses_set                                      AS current_response_to_therapy,
           therapy_categories                                         AS therapy_category,
@@ -2522,7 +2522,7 @@ Indices:
         WITH apoc.coll.toSet([x IN all_per_part WHERE x IS NOT NULL AND x <> '']) AS tt_strings,
           apoc.coll.toSet(
             reduce(acc = [], s IN all_per_part |
-              acc + [x IN split(s, '|') WHERE trim(x) <> '' | trim(x)]
+              acc + [x IN split(replace(s, ',', '|'), '|') WHERE trim(x) <> '' | trim(x)]
             )
           )                                                    AS tt_raw,
           tt_categories,
@@ -2853,7 +2853,7 @@ Indices:
         ctep_terms, pdg_list, stage_list, tumor_grades, primary_sites, meddra_codes, histologies,
         sex_list, race_list, ethnicity_list, ages, carcinogen_exposure,
         apoc.coll.toSet([d IN apoc.coll.flatten([x IN COLLECT(tt.therapy_name)
-          WHERE x IS NOT NULL | split(toString(x), '|')])
+          WHERE x IS NOT NULL | split(replace(toString(x), ',', '|'), '|')])
           WHERE trim(d) <> '' | trim(d)
         ])                                                    AS therapy_raw,
         apoc.coll.toSet([c IN COLLECT(tt.therapy_category)
@@ -3076,7 +3076,7 @@ Indices:
       WITH
         f, sub, spec, study, program_name, program_short_name, program_info, ps_latest,
         apoc.coll.toSet([d IN apoc.coll.flatten([t IN collect(DISTINCT tt.therapy_name)
-                          WHERE t IS NOT NULL | split(toString(t), '|')])
+                          WHERE t IS NOT NULL | split(replace(toString(t), ',', '|'), '|')])
                           WHERE trim(d) <> '' | trim(d)]) AS therapy,
         apoc.coll.toSet([c IN collect(DISTINCT tt.therapy_category)
                           WHERE c IS NOT NULL AND trim(toString(c)) <> '' | trim(toString(c))]) AS therapy_category,
@@ -3409,7 +3409,7 @@ Indices:
              apoc.coll.toSet(types) AS therapy_types,
              apoc.coll.toSet(best_responses) AS therapy_best_responses,
              apoc.coll.toSet(current_responses) AS therapy_current_responses
-        RETURN apoc.coll.toSet([d IN apoc.coll.flatten([n IN dedup | split(n, '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy_raw,
+        RETURN apoc.coll.toSet([d IN apoc.coll.flatten([n IN dedup | split(replace(n, ',', '|'), '|')]) WHERE trim(d) <> '' | trim(d)]) AS therapy_raw,
                therapy_categories AS therapy_category,
                therapy_types AS therapy_type,
                therapy_best_responses AS best_response_to_therapy,
