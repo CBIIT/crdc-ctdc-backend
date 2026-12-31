@@ -145,6 +145,8 @@ queries:
       secondSortField: therapy_row_id
       alternativeSortField:
         participant_id: participant_id
+        therapy_name: therapy_string
+        course_number: course_number_sort
     result:
       type: object_array
   - name: fileOverview
@@ -211,6 +213,7 @@ queries:
       defaultSortField: data_file_name
       alternativeSortField:
         participant_id: participant_id
+        therapy_name: therapy_string
     result:
       type: object_array
   - name: getInteropData

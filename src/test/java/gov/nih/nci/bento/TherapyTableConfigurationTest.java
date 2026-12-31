@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.index.query.BoolQueryBuilder;
 import org.opensearch.index.query.TermsQueryBuilder;
 import org.opensearch.search.aggregations.bucket.terms.TermsAggregationBuilder;
+import org.opensearch.search.aggregations.bucket.composite.CompositeAggregation;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 public class TherapyTableConfigurationTest {
@@ -133,6 +135,12 @@ public class TherapyTableConfigurationTest {
         Map<String, Object> filter = (Map<String, Object>) query.get("filter");
         assertEquals("pagination", filter.get("type"));
         assertEquals(sort, filter.get("defaultSortField"));
+        assertEquals("therapy_string", ((Map<String, Object>) filter.get("alternativeSortField")).get("therapy_name"),
+                name + " should sort by the submitted therapy name");
+        if ("therapyOverview".equals(name)) {
+            assertEquals("course_number_sort",
+                    ((Map<String, Object>) filter.get("alternativeSortField")).get("course_number"));
+        }
         assertEquals("object_array", ((Map<String, Object>) query.get("result")).get("type"));
     }
 
@@ -145,7 +153,7 @@ public class TherapyTableConfigurationTest {
 
         ObjectTypeDefinition searchResult = schema().getType("SearchResult", ObjectTypeDefinition.class).orElseThrow();
         Map<String, Map<String, Object>> counts = Map.of(
-                "numberOfTherapies", Map.of("index", "widgets_facets_counts", "selectedField", "therapy_name",
+                "numberOfTherapies", Map.of("index", "tab_therapies", "selectedField", "therapy_name_key",
                         "type", "int", "method", "count_bucket_keys"));
         counts.forEach((name, expected) -> {
             Map<String, Object> count = fields.stream().filter(f -> name.equals(f.get("name")))
@@ -302,7 +310,7 @@ public class TherapyTableConfigurationTest {
         }
 
         ESService esService = mock(ESService.class);
-        AtomicReference<List<MultipleRequests>> requests = new AtomicReference<>();
+        List<List<MultipleRequests>> calls = new java.util.ArrayList<>();
         List<Map<String, Object>> current = List.of(Map.of("group", "Complete Response", "subjects", 2));
         List<Map<String, Object>> best = List.of(Map.of("group", "Partial Response", "subjects", 2));
         List<Map<String, Object>> available = List.of(
@@ -312,12 +320,14 @@ public class TherapyTableConfigurationTest {
                 Map.of("group", "Partial Response", "subjects", 2),
                 Map.of("group", "Stable Disease", "subjects", 1));
         when(esService.<Object>elasticMultiSend(anyList())).thenAnswer(invocation -> {
-            requests.set(invocation.getArgument(0));
+            List<MultipleRequests> callRequests = invocation.getArgument(0);
+            calls.add(callRequests);
             return Map.of(
                     "participantCountByCurrentResponseToTherapy", current,
                     "filterParticipantCountByCurrentResponseToTherapy", available,
                     "participantCountByBestResponseToTherapy", best,
-                    "filterParticipantCountByBestResponseToTherapy", bestAvailable);
+                    "filterParticipantCountByBestResponseToTherapy", bestAvailable,
+                    "matchingTherapyParticipants", participantPage("P1"));
         });
 
         GraphQL graphQL = GraphQL.newGraphQL(new SchemaGenerator().makeExecutableSchema(
@@ -345,23 +355,35 @@ public class TherapyTableConfigurationTest {
         assertEquals(best, search.get("participantCountByBestResponseToTherapy"));
         assertEquals(bestAvailable, search.get("filterParticipantCountByBestResponseToTherapy"));
 
-        assertNotNull(requests.get());
+        assertTrue(!calls.isEmpty());
         Map<String, List<String>> allFilters = Map.of(
                 "sex", List.of("Female"),
                 "current_response_to_therapy", List.of("Complete Response", "Stable Disease"),
                 "best_response_to_therapy", List.of("Partial Response"));
-        assertResponseFacetRequest(requests.get(), "participantCountByCurrentResponseToTherapy",
+        assertResponseFacetRequest(calls.get(0), "participantCountByCurrentResponseToTherapy",
                 "current_response_to_therapy", allFilters);
-        assertResponseFacetRequest(requests.get(), "filterParticipantCountByCurrentResponseToTherapy",
+        assertResponseFacetRequest(calls.get(0), "filterParticipantCountByCurrentResponseToTherapy",
                 "current_response_to_therapy", Map.of(
                         "sex", List.of("Female"),
                         "best_response_to_therapy", List.of("Partial Response")));
-        assertResponseFacetRequest(requests.get(), "participantCountByBestResponseToTherapy",
+        assertResponseFacetRequest(calls.get(0), "participantCountByBestResponseToTherapy",
                 "best_response_to_therapy", allFilters);
-        assertResponseFacetRequest(requests.get(), "filterParticipantCountByBestResponseToTherapy",
+        assertResponseFacetRequest(calls.get(0), "filterParticipantCountByBestResponseToTherapy",
                 "best_response_to_therapy", Map.of(
                         "sex", List.of("Female"),
                         "current_response_to_therapy", List.of("Complete Response", "Stable Disease")));
+    }
+
+    private static CompositeAggregation participantPage(String... ids) {
+        CompositeAggregation page = mock(CompositeAggregation.class);
+        List<CompositeAggregation.Bucket> buckets = new java.util.ArrayList<>();
+        for (String id : ids) {
+            CompositeAggregation.Bucket bucket = mock(CompositeAggregation.Bucket.class);
+            when(bucket.getKey()).thenReturn(Map.of("participant_id", id));
+            buckets.add(bucket);
+        }
+        doReturn(buckets).when(page).getBuckets();
+        return page;
     }
 
     private static void assertResponseFacetRequest(List<MultipleRequests> requests, String name,

@@ -96,7 +96,7 @@ queries:
           - tab_therapies
         filter:
           type: aggregation
-          selectedField: therapy_name
+          selectedField: therapy_name_key
         result:
           type: int
           method: count_bucket_keys

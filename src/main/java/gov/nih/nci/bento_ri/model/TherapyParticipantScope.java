@@ -38,10 +38,22 @@ final class TherapyParticipantScope {
     }
 
     DataFetchingEnvironment scope(DataFetchingEnvironment env) throws IOException {
+        return scope(env, Set.of());
+    }
+
+    DataFetchingEnvironment scope(DataFetchingEnvironment env, Set<String> excludedTherapyFilters)
+            throws IOException {
         Map<String, Object> arguments = env.getArguments();
-        Map<String, Object> therapyFilters = therapyFilters(env);
-        if (therapyFilters.isEmpty()) {
+        Map<String, Object> activeFilters = therapyFilters(env, Set.of());
+        if (activeFilters.isEmpty()) {
             return env;
+        }
+
+        Map<String, Object> therapyFilters = therapyFilters(env, excludedTherapyFilters);
+        if (therapyFilters.isEmpty()) {
+            Map<String, Object> unfiltered = new HashMap<>(arguments);
+            THERAPY_FILTERS.forEach(unfiltered::remove);
+            return DataFetchingEnvironmentImpl.newDataFetchingEnvironment(env).arguments(unfiltered).build();
         }
 
         Map<String, Object> lookup = new HashMap<>(therapyFilters);
@@ -59,11 +71,24 @@ final class TherapyParticipantScope {
         return DataFetchingEnvironmentImpl.newDataFetchingEnvironment(env).arguments(scoped).build();
     }
 
+    boolean hasTherapyFilter(DataFetchingEnvironment env, String name) {
+        return therapyFilters(env, Set.of()).containsKey(name);
+    }
+
+    boolean hasTherapyFilters(DataFetchingEnvironment env) {
+        return !therapyFilters(env, Set.of()).isEmpty();
+    }
+
+    List<?> selectedTherapyNames(DataFetchingEnvironment env) {
+        Object value = therapyFilters(env, Set.of()).get("therapy_name");
+        return value instanceof List<?> names ? names : List.of();
+    }
+
     /**
      * Therapy filters passed to this field, plus any the field omits but the request supplies as a
      * same-named variable, so sibling aliases (e.g. filesTabCount) share one therapy criterion.
      */
-    private static Map<String, Object> therapyFilters(DataFetchingEnvironment env) {
+    private static Map<String, Object> therapyFilters(DataFetchingEnvironment env, Set<String> excluded) {
         Set<String> passed = new java.util.HashSet<>();
         if (env.getField() != null) {
             env.getField().getArguments().forEach(argument -> passed.add(argument.getName()));
@@ -71,6 +96,7 @@ final class TherapyParticipantScope {
         Map<String, Object> variables = env.getVariables() == null ? Map.of() : env.getVariables();
         Map<String, Object> filters = new HashMap<>();
         for (String name : THERAPY_FILTERS) {
+            if (excluded.contains(name)) continue;
             Object value = passed.contains(name) ? env.getArguments().get(name) : variables.get(name);
             if (hasValues(value)) filters.put(name, value);
         }

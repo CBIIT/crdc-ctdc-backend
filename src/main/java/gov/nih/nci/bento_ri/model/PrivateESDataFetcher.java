@@ -20,7 +20,10 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.opensearch.action.search.SearchRequest;
 import org.opensearch.client.Request;
+import org.opensearch.search.SearchHit;
 import org.opensearch.search.builder.SearchSourceBuilder;
+import org.opensearch.search.sort.FieldSortBuilder;
+import org.opensearch.search.sort.SortOrder;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -35,8 +38,47 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
     private static final String THERAPY_ROW_COUNT = "numberOfTherapyByDose";
     private static final Set<String> PARTICIPANT_TAB_COUNTS = Set.of(
             "numberOfParticipants", "numberOfSpecimens", "numberOfFiles");
+    private static final Set<String> DASHBOARD_FACETS = Set.of(
+            "diagnosesAndStageOfDiseases", "racesAndEthnicities", "timepointsAndBiospecimensTypes",
+            "numberOfStudies", "numberOfPrograms", "numberOfDiagnoses", "numberOfStudyFiles",
+            "participantCountByCtepDiseaseTerm", "filterParticipantCountByCtepDiseaseTerm",
+            "participantCountByPrimaryDiagnosisDiseaseGroup", "filterParticipantCountByPrimaryDiagnosisDiseaseGroup",
+            "participantCountBySnomedDiseaseCode", "filterParticipantCountBySnomedDiseaseCode",
+            "participantCountByTumorGrade", "filterParticipantCountByTumorGrade",
+            "participantCountByStageOfDisease", "filterParticipantCountByStageOfDisease",
+            "participantCountBySurvivalStatus", "filterParticipantCountBySurvivalStatus",
+            "participantCountBySex", "filterParticipantCountBySex",
+            "participantCountByRace", "filterParticipantCountByRace",
+            "participantCountByEthnicity", "filterParticipantCountByEthnicity",
+            "participantCountByCarcinogenExposure", "filterParticipantCountByCarcinogenExposure",
+            "participantCountByTherapy", "filterParticipantCountByTherapy",
+            "participantCountByTherapyCategory", "filterParticipantCountByTherapyCategory",
+            "participantCountByTherapyType", "filterParticipantCountByTherapyType",
+            "participantCountByBestResponseToTherapy", "filterParticipantCountByBestResponseToTherapy",
+            "participantCountByCurrentResponseToTherapy", "filterParticipantCountByCurrentResponseToTherapy",
+            "participantCountByStudyShortName", "filterParticipantCountByStudyShortName",
+            "participantCountByProgramName", "filterParticipantCountByProgramName",
+            "participantCountByProgramShortName", "filterParticipantCountByProgramShortName",
+            "specimenCountByAnatomicalCollectionSite", "filterSpecimenCountByAnatomicalCollectionSite",
+            "specimenCountByTissueCategory", "filterSpecimenCountByTissueCategory",
+            "specimenCountBySpecimenType", "filterSpecimenCountBySpecimenType",
+            "participantCountByAssessmentTimepoint", "filterParticipantCountByAssessmentTimepoint",
+            "dataFileCountByDataFileType", "filterDataFileCountByDataFileType",
+            "dataFileCountByDataFileFormat", "filterDataFileCountByDataFileFormat");
+    private static final Set<String> DASHBOARD_COUNT_FACETS = Set.of(
+            "numberOfStudies", "numberOfPrograms", "numberOfDiagnoses", "numberOfStudyFiles");
+    private static final Map<String, String> SELF_EXCLUDING_THERAPY_FACETS = Map.of(
+            "filterParticipantCountByTherapy", "therapy_name",
+            "filterParticipantCountByTherapyCategory", "therapy_category",
+            "filterParticipantCountByTherapyType", "therapy_type",
+            "filterParticipantCountByBestResponseToTherapy", "best_response_to_therapy",
+            "filterParticipantCountByCurrentResponseToTherapy", "current_response_to_therapy");
+    private static final int MAX_THERAPY_PAGE_SIZE = 10_000;
     private static final TherapyDisplayFieldFetcher THERAPY_DISPLAY_FIELD_FETCHER =
             new TherapyDisplayFieldFetcher();
+    // therapy_name is indexed as split drugs for filtering and counts; rows display the submitted name.
+    private static final DataFetcher<Object> SUBMITTED_THERAPY_NAME =
+            env -> ((Map<?, ?>) env.getSource()).get("therapy_string");
     private final YamlQueryFactory yamlQueryFactory;
     private final TherapyParticipantScope therapyParticipantScope;
     private final TypeMapperService typeMapper = new TypeMapperImpl();
@@ -58,6 +100,8 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                 return scoped == null ? List.of() : table.get(scoped);
             });
         }
+        DataFetcher<?> therapyTable = queries.get("therapyOverview");
+        queries.put("therapyOverview", env -> therapyOverview(env, therapyTable));
         DataFetcher<?> facets = queries.get("searchParticipants");
         DataFetcher<?> tabCounts = queries.remove("participantTabCounts");
         queries.put("searchParticipants", env -> searchParticipants(env, facets, tabCounts));
@@ -94,8 +138,10 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
                 )
                 .type(newTypeWiring("TherapyOverview")
                         .dataFetcher("ctep_disease_term", THERAPY_DISPLAY_FIELD_FETCHER)
+                        .dataFetcher("therapy_name", SUBMITTED_THERAPY_NAME)
                 )
                 .type(newTypeWiring("TherapyDataFile")
+                        .dataFetcher("therapy_name", SUBMITTED_THERAPY_NAME)
                         .dataFetcher("study_short_name", THERAPY_DISPLAY_FIELD_FETCHER)
                         .dataFetcher("program_name", THERAPY_DISPLAY_FIELD_FETCHER)
                         .dataFetcher("program_short_name", THERAPY_DISPLAY_FIELD_FETCHER)
@@ -106,12 +152,52 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
 
     private Map<String, Object> searchParticipants(DataFetchingEnvironment env, DataFetcher<?> facets,
                                                     DataFetcher<?> tabCounts) throws Exception {
-        List<String> selected = env.getSelectionSet().getImmediateFields().stream()
-                .map(SelectedField::getName).toList();
+        Set<String> selected = env.getSelectionSet().getImmediateFields().stream()
+                .map(SelectedField::getName).collect(java.util.stream.Collectors.toSet());
         Map<String, Object> result = new HashMap<>();
         if (selected.stream().anyMatch(name -> !PARTICIPANT_TAB_COUNTS.contains(name)
                 && !THERAPY_ROW_COUNT.equals(name) && !"__typename".equals(name))) {
             mergeResults(result, facets.get(env));
+        }
+        if (selected.stream().anyMatch(DASHBOARD_FACETS::contains)
+                && therapyParticipantScope.hasTherapyFilters(env)) {
+            DataFetchingEnvironment scoped = therapyParticipantScope.scope(env);
+            if (scoped == null) {
+                putEmptyDashboardResults(result, selected);
+            } else {
+                mergeSelectedDashboardResults(result, facets.get(scoped), selected);
+            }
+            for (Map.Entry<String, String> facet : SELF_EXCLUDING_THERAPY_FACETS.entrySet()) {
+                if (!selected.contains(facet.getKey())
+                        || !therapyParticipantScope.hasTherapyFilter(env, facet.getValue())) {
+                    continue;
+                }
+                DataFetchingEnvironment selfExcludingScope =
+                        therapyParticipantScope.scope(env, Set.of(facet.getValue()));
+                if (selfExcludingScope == null) {
+                    result.put(facet.getKey(), List.of());
+                } else {
+                    Object values = ((Map<?, ?>) facets.get(selfExcludingScope)).get(facet.getKey());
+                    result.put(facet.getKey(), values);
+                }
+            }
+        }
+        if (selected.contains("participantCountByTherapy")) {
+            List<?> therapyNames = therapyParticipantScope.selectedTherapyNames(env);
+            if (!therapyNames.isEmpty()) {
+                Object value = result.get("participantCountByTherapy");
+                if (!(value instanceof List<?> buckets)) {
+                    throw new IllegalStateException("Missing participantCountByTherapy results");
+                }
+                List<Object> selectedBuckets = new ArrayList<>();
+                for (Object bucket : buckets) {
+                    if (!(bucket instanceof Map<?, ?> group) || !group.containsKey("group")) {
+                        throw new IllegalStateException("Invalid participantCountByTherapy bucket");
+                    }
+                    if (therapyNames.contains(group.get("group"))) selectedBuckets.add(bucket);
+                }
+                result.put("participantCountByTherapy", selectedBuckets);
+            }
         }
         if (selected.stream().anyMatch(PARTICIPANT_TAB_COUNTS::contains)) {
             DataFetchingEnvironment scoped = therapyParticipantScope.scope(env);
@@ -122,6 +208,53 @@ public class PrivateESDataFetcher extends AbstractPrivateESDataFetcher {
             }
         }
         return result;
+    }
+
+    private static void mergeSelectedDashboardResults(Map<String, Object> result, Object groupResult,
+                                                       Set<String> selected) {
+        Map<?, ?> dashboard = (Map<?, ?>) groupResult;
+        DASHBOARD_FACETS.stream().filter(selected::contains)
+                .forEach(name -> result.put(name, dashboard.get(name)));
+    }
+
+    private static void putEmptyDashboardResults(Map<String, Object> result, Set<String> selected) {
+        DASHBOARD_FACETS.stream().filter(selected::contains).forEach(name ->
+                result.put(name, DASHBOARD_COUNT_FACETS.contains(name) ? 0 : List.of()));
+    }
+
+    private Object therapyOverview(DataFetchingEnvironment env, DataFetcher<?> yamlFetcher) throws Exception {
+        String orderBy = env.getArgument("order_by");
+        String sortField = switch (orderBy == null ? "" : orderBy) {
+            case "course_number" -> "course_number_sort";
+            default -> null;
+        };
+        if (sortField == null) return yamlFetcher.get(env);
+
+        Map<String, Object> filters = new HashMap<>(env.getArguments());
+        filters.keySet().removeAll(Set.of("order_by", "sort_direction", "first", "offset"));
+        int first = Math.max(0, Math.min(numberArgument(env, "first", 10), MAX_THERAPY_PAGE_SIZE));
+        int offset = Math.max(0, numberArgument(env, "offset", 0));
+        SortOrder direction = "ASC".equalsIgnoreCase(env.getArgument("sort_direction"))
+                ? SortOrder.ASC : SortOrder.DESC;
+        SearchSourceBuilder source = new SearchSourceBuilder()
+                .query(new QueryFactory(FilterParam.builder().args(filters).build()).getQuery())
+                .from(offset)
+                .size(first)
+                .sort(new FieldSortBuilder(sortField).order(direction).missing("_last"));
+        if (!"participant_id".equals(orderBy)) source.sort("participant_id", SortOrder.ASC);
+        source.sort("therapy_row_id", SortOrder.ASC);
+        MultipleRequests request = MultipleRequests.builder()
+                .name("therapyOverview")
+                .request(new SearchRequest("tab_therapies").source(source))
+                .typeMapper(response -> Arrays.stream(response.getHits().getHits())
+                        .map(SearchHit::getSourceAsMap).toList())
+                .build();
+        return esService.<List<Map<String, Object>>>elasticMultiSend(List.of(request)).get("therapyOverview");
+    }
+
+    private static int numberArgument(DataFetchingEnvironment env, String name, int defaultValue) {
+        Object value = env.getArgument(name);
+        return value instanceof Number number ? number.intValue() : defaultValue;
     }
 
     @SuppressWarnings("unchecked")
