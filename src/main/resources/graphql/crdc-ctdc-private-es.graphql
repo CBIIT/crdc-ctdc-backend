@@ -952,7 +952,7 @@ type SearchResult {
   numberOfPrograms: Int
   numberOfParticipants: Int
   numberOfDiagnoses: Int
-  """Number of distinct therapy names in therapy_count matching the filters."""
+  """Number of distinct order-insensitive therapy combinations in matching therapy rows."""
   numberOfTherapies: Int
   """Therapy tab count: matching tab_therapies rows for the current filters."""
   numberOfTherapyByDose: Int
@@ -967,6 +967,7 @@ type SearchResult {
   participantCountByRace: [GroupCount]
   participantCountByEthnicity: [GroupCount]
   participantCountByCarcinogenExposure: [GroupCount]
+  """Counts participants per therapy; when therapy_name is selected, only selected therapies are returned."""
   participantCountByTherapy: [GroupCount]
   participantCountByTherapyCategory: [GroupCount]
   participantCountByTherapyType: [GroupCount]

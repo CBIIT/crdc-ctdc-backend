@@ -1,6 +1,7 @@
 package gov.nih.nci.bento;
 
 import gov.nih.nci.bento.model.search.MultipleRequests;
+import gov.nih.nci.bento.model.ConfigurationDAO;
 import gov.nih.nci.bento.service.ESService;
 import gov.nih.nci.bento_ri.model.PrivateESDataFetcher;
 import graphql.ExecutionResult;
@@ -17,6 +18,8 @@ import org.opensearch.search.aggregations.bucket.composite.CompositeAggregation;
 import org.opensearch.search.aggregations.bucket.terms.TermsAggregationBuilder;
 import org.opensearch.search.builder.SearchSourceBuilder;
 import org.opensearch.search.sort.FieldSortBuilder;
+import org.opensearch.search.sort.SortOrder;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
@@ -29,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -229,6 +233,256 @@ class TherapyRecordMatchingTest {
                 "filterTherapyCountByTherapy", Map.of("study_short_name", List.of("CMB"),
                         "best_response_to_therapy", List.of("Complete Response")));
         expected.forEach((name, filters) -> assertEquals(filters, topLevelTerms(named(requests, name)), name));
+    }
+
+    @Test
+    void participantDashboardFacetsUseSameRecordParticipantScopeAndSelfExcludeTherapySelection()
+            throws Exception {
+        List<MultipleRequests> requests = execute("""
+                {
+                  searchParticipants(study_short_name: ["CMB"], therapy_name: ["Lenalidomide"],
+                    best_response_to_therapy: ["Complete Response"]) {
+                    participantCountBySex { group subjects }
+                    filterParticipantCountByBestResponseToTherapy { group subjects }
+                    therapyCountByTherapy { group subjects }
+                  }
+                }
+                """, Map.of("matchingTherapyParticipants", participantPage("P1")));
+
+        List<MultipleRequests> lookups = requests.stream()
+                .filter(request -> "matchingTherapyParticipants".equals(request.getName())).toList();
+        assertEquals(2, lookups.size(), "Normal dashboard and response-self-excluding scopes differ");
+        assertEquals(Map.of("therapy_name", List.of("Lenalidomide"),
+                        "best_response_to_therapy", List.of("Complete Response"),
+                        "study_short_name", List.of("CMB")),
+                topLevelTerms(lookups.get(0)));
+        assertEquals(Map.of("therapy_name", List.of("Lenalidomide"),
+                        "study_short_name", List.of("CMB")),
+                topLevelTerms(lookups.get(1)));
+
+        List<MultipleRequests> sexFacets = requests.stream()
+                .filter(request -> "participantCountBySex".equals(request.getName())).toList();
+        assertTrue(sexFacets.stream().anyMatch(request -> {
+            Map<String, List<Object>> terms = topLevelTerms(request);
+            return terms.containsKey("participant_id")
+                    && !terms.containsKey("therapy_name")
+                    && !terms.containsKey("best_response_to_therapy");
+        }), "Dashboard participant facets must use scoped IDs instead of flattened therapy fields: "
+                + sexFacets.stream().map(TherapyRecordMatchingTest::topLevelTerms).toList());
+        assertTrue(requests.stream().filter(request -> "therapyCountByTherapy".equals(request.getName()))
+                        .anyMatch(request -> topLevelTerms(request).containsKey("therapy_name")),
+                "Grouped therapy facets keep their original row-level therapy filters");
+    }
+
+    @Test
+    void noMatchingTherapyParticipantsReturnZeroDashboardCharts() throws Exception {
+        List<MultipleRequests> requests = new ArrayList<>();
+        ExecutionResult result = run("""
+                {
+                  searchParticipants(participant_id: ["MSB-00902"], study_short_name: ["CMB"],
+                    therapy_name: ["Lenalidomide"], best_response_to_therapy: ["Complete Response"]) {
+                    numberOfParticipants
+                    numberOfSpecimens
+                    numberOfFiles
+                    participantCountBySex { group subjects }
+                    participantCountByTherapy { group subjects }
+                    participantCountByCtepDiseaseTerm { group subjects }
+                    participantCountByAssessmentTimepoint { group subjects }
+                    dataFileCountByDataFileType { group subjects }
+                  }
+                }
+                """, Map.of("matchingTherapyParticipants", participantPage()), requests);
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+        Map<?, ?> search = (Map<?, ?>) ((Map<?, ?>) result.getData()).get("searchParticipants");
+        assertEquals(0, search.get("numberOfParticipants"));
+        assertEquals(0, search.get("numberOfSpecimens"));
+        assertEquals(0, search.get("numberOfFiles"));
+        assertEquals(List.of(), search.get("participantCountBySex"));
+        assertEquals(List.of(), search.get("participantCountByTherapy"));
+        assertEquals(List.of(), search.get("participantCountByCtepDiseaseTerm"));
+        assertEquals(List.of(), search.get("participantCountByAssessmentTimepoint"));
+        assertEquals(List.of(), search.get("dataFileCountByDataFileType"));
+    }
+
+    @Test
+    void participantTherapyFacetShowsOnlySelectedTherapiesButKeepsAvailableOptions() throws Exception {
+        List<Map<String, Object>> buckets = List.of(
+                Map.of("group", "Lenalidomide", "subjects", 33),
+                Map.of("group", "Bortezomib", "subjects", 28),
+                Map.of("group", "Daratumumab", "subjects", 21));
+        List<MultipleRequests> requests = new ArrayList<>();
+        ExecutionResult result = run("""
+                {
+                  one: searchParticipants(therapy_name: ["Lenalidomide"]) {
+                    participantCountByTherapy { group subjects }
+                    filterParticipantCountByTherapy { group subjects }
+                  }
+                  multiple: searchParticipants(therapy_name: ["Lenalidomide", "Bortezomib"]) {
+                    participantCountByTherapy { group subjects }
+                  }
+                  all: searchParticipants {
+                    participantCountByTherapy { group subjects }
+                  }
+                }
+                """, Map.of(
+                        "matchingTherapyParticipants", participantPage("P1"),
+                        "participantCountByTherapy", buckets,
+                        "filterParticipantCountByTherapy", buckets), requests);
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+        Map<?, ?> data = result.getData();
+        Map<?, ?> one = (Map<?, ?>) data.get("one");
+        assertEquals(buckets.subList(0, 1), one.get("participantCountByTherapy"));
+        assertEquals(buckets, one.get("filterParticipantCountByTherapy"));
+        assertEquals(buckets.subList(0, 2), ((Map<?, ?>) data.get("multiple")).get("participantCountByTherapy"));
+        assertEquals(buckets, ((Map<?, ?>) data.get("all")).get("participantCountByTherapy"));
+    }
+
+    @Test
+    void participantTherapyFacetUsesSameNamedVariableWhenArgumentIsOmitted() throws Exception {
+        List<Map<String, Object>> buckets = List.of(
+                Map.of("group", "Lenalidomide", "subjects", 33),
+                Map.of("group", "Bortezomib", "subjects", 28));
+        ExecutionResult result = run("""
+                query($therapy_name: [String]) {
+                  searchParticipants { participantCountByTherapy { group subjects } }
+                  therapyOverview(therapy_name: $therapy_name) { participant_id }
+                }
+                """, Map.of("therapy_name", List.of("Lenalidomide")),
+                Map.of("matchingTherapyParticipants", participantPage("P1"),
+                        "participantCountByTherapy", buckets), new ArrayList<>());
+        assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+        Map<?, ?> search = (Map<?, ?>) ((Map<?, ?>) result.getData()).get("searchParticipants");
+        assertEquals(buckets.subList(0, 1), search.get("participantCountByTherapy"));
+    }
+
+    @Test
+    void liveDashboardParticipantWidgetsMatchStatsAndExplicitParticipantScope() throws Exception {
+        assumeTrue(Boolean.getBoolean("therapy.test.localOpensearch"),
+                "Requires local OpenSearch data: -Dtherapy.test.localOpensearch=true");
+        ConfigurationDAO config = mock(ConfigurationDAO.class);
+        when(config.getEsHost()).thenReturn("localhost");
+        when(config.getEsPort()).thenReturn(9200);
+        when(config.getEsScheme()).thenReturn("http");
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(ESService.class, () -> new ESService(config));
+            context.refresh();
+            GraphQL graphQL = GraphQL.newGraphQL(new SchemaGenerator().makeExecutableSchema(
+                    schema(), new PrivateESDataFetcher(context.getBean(ESService.class)).buildRuntimeWiring())).build();
+            String fields = """
+                    numberOfStudies numberOfParticipants numberOfDiagnoses numberOfSpecimens numberOfFiles
+                    participantCountBySex { group subjects }
+                    participantCountByRace { group subjects }
+                    participantCountByEthnicity { group subjects }
+                    participantCountByCtepDiseaseTerm { group subjects }
+                    diagnosesAndStageOfDiseases { program caseSize children { arm size caseSize } }
+                    timepointsAndBiospecimensTypes { program caseSize children { arm size caseSize } }
+                    dataFileCountByDataFileType { group subjects }
+                    """;
+            ExecutionResult result = graphQL.execute("""
+                    {
+                      participantOverview(%1$s first: 1000) { participant_id }
+                      searchParticipants(%1$s) { %2$s }
+                    }
+                    """.formatted(TICKET_ARGS, fields));
+            assertTrue(result.getErrors().isEmpty(), () -> result.getErrors().toString());
+            Map<?, ?> data = result.getData();
+            List<?> participants = (List<?>) data.get("participantOverview");
+            List<String> ids = participants.stream()
+                    .map(row -> (String) ((Map<?, ?>) row).get("participant_id")).toList();
+            assertEquals(33, ids.size());
+            Map<?, ?> scoped = (Map<?, ?>) data.get("searchParticipants");
+            assertEquals(1, scoped.get("numberOfStudies"));
+            assertEquals(33, scoped.get("numberOfParticipants"));
+            assertEquals(1, scoped.get("numberOfDiagnoses"));
+            assertEquals(343, scoped.get("numberOfSpecimens"));
+            assertEquals(65, scoped.get("numberOfFiles"));
+            assertEquals(Set.of(Map.of("group", "Male", "subjects", 17),
+                            Map.of("group", "Female", "subjects", 16)),
+                    Set.copyOf((List<?>) scoped.get("participantCountBySex")));
+            assertEquals(33, sumCounts((List<?>) scoped.get("diagnosesAndStageOfDiseases"), "caseSize"));
+            assertEquals(343, sumCounts((List<?>) scoped.get("timepointsAndBiospecimensTypes"), "caseSize"));
+            assertEquals(65, sumCounts((List<?>) scoped.get("dataFileCountByDataFileType"), "subjects"));
+
+            ExecutionResult therapyFacets = graphQL.execute("""
+                    {
+                      searchParticipants(%s) {
+                        participantCountByTherapy { group subjects }
+                        filterParticipantCountByTherapy { group subjects }
+                      }
+                    }
+                    """.formatted(TICKET_ARGS));
+            assertTrue(therapyFacets.getErrors().isEmpty(), () -> therapyFacets.getErrors().toString());
+            Map<?, ?> therapySearch = (Map<?, ?>) ((Map<?, ?>) therapyFacets.getData()).get("searchParticipants");
+            assertEquals(List.of(Map.of("group", "Lenalidomide", "subjects", 33)),
+                    therapySearch.get("participantCountByTherapy"));
+            assertTrue(((List<?>) therapySearch.get("filterParticipantCountByTherapy")).stream()
+                    .map(bucket -> ((Map<?, ?>) bucket).get("group"))
+                    .anyMatch(group -> !"Lenalidomide".equals(group)));
+
+            ExecutionResult explicit = graphQL.execute(graphql.ExecutionInput.newExecutionInput("""
+                    query($ids: [String]) {
+                      searchParticipants(study_short_name: ["CMB"], participant_id: $ids) { %s }
+                    }
+                    """.formatted(fields)).variables(Map.of("ids", ids)).build());
+            assertTrue(explicit.getErrors().isEmpty(), () -> explicit.getErrors().toString());
+            assertEquals(scoped, ((Map<?, ?>) explicit.getData()).get("searchParticipants"),
+                    "Widgets and facets must match an explicit lookup of the same participant IDs");
+
+            ExecutionResult excluded = graphQL.execute("""
+                    {
+                      searchParticipants(participant_id: ["MSB-00902"], %s) {
+                        numberOfParticipants participantCountBySex { group subjects }
+                        diagnosesAndStageOfDiseases { program caseSize }
+                      }
+                    }
+                    """.formatted(TICKET_ARGS));
+            assertTrue(excluded.getErrors().isEmpty(), () -> excluded.getErrors().toString());
+            Map<?, ?> empty = (Map<?, ?>) ((Map<?, ?>) excluded.getData()).get("searchParticipants");
+            assertEquals(0, empty.get("numberOfParticipants"));
+            assertEquals(List.of(), empty.get("participantCountBySex"));
+            assertEquals(List.of(), empty.get("diagnosesAndStageOfDiseases"));
+        }
+    }
+
+    private static int sumCounts(List<?> buckets, String countField) {
+        return buckets.stream().mapToInt(bucket -> ((Number) ((Map<?, ?>) bucket).get(countField)).intValue()).sum();
+    }
+
+    @Test
+    void courseNumberSortUsesNumericFieldAndKeepsMissingValuesLast() throws Exception {
+        List<MultipleRequests> courseRequests = execute("""
+                { therapyOverview(order_by: "course_number", sort_direction: "ASC", first: 3, offset: 2) {
+                    course_number
+                  } }
+                """, Map.of());
+        SearchSourceBuilder course = named(courseRequests, "therapyOverview").getRequest().source();
+        assertEquals(2, course.from());
+        assertEquals(3, course.size());
+        FieldSortBuilder courseSort = assertInstanceOf(FieldSortBuilder.class, course.sorts().get(0));
+        assertEquals("course_number_sort", courseSort.getFieldName());
+        assertEquals(SortOrder.ASC, courseSort.order());
+        assertEquals("_last", courseSort.missing());
+
+    }
+
+    @Test
+    void therapyIndicesExposeNullableNumericSortFields() {
+        for (String name : THERAPY_ROW_INDICES) {
+            Map<?, ?> mapping = (Map<?, ?>) index(name).get("mapping");
+            assertEquals("double", mappedType(mapping, "course_number_sort", name));
+            String projection = cypher(name);
+            assertTrue(projection.contains("toFloatOrNull(toString(therapy.course_number)) AS course_number_sort"),
+                    name + " must keep missing/non-numeric course numbers null");
+            int firstReturn = projection.indexOf(" RETURN ");
+            int firstCallEnd = projection.indexOf(" } CALL {", firstReturn);
+            assertTrue(firstReturn >= 0 && firstCallEnd > firstReturn, name + " must return the therapy subquery");
+            assertTrue(projection.substring(firstReturn, firstCallEnd).matches("(?s).*\\bcourse_number_sort\\b.*"),
+                    name + " must carry course_number_sort out of the therapy subquery");
+            int finalReturn = projection.lastIndexOf(" RETURN ");
+            assertTrue(finalReturn > firstReturn, name + " must have an outer return");
+            assertTrue(projection.substring(finalReturn).matches("(?s).*\\bcourse_number_sort\\b.*"),
+                    name + " must return course_number_sort to the index loader");
+        }
     }
 
     // ---- Fix 2: totals and pagination count grouped therapy rows ----

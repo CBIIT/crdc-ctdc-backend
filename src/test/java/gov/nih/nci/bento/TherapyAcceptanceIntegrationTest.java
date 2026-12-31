@@ -12,7 +12,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -46,14 +48,14 @@ class TherapyAcceptanceIntegrationTest {
                   participantOverview(%1$s first: 10000) { participant_id }
                   biospecimenOverview(%1$s first: 10000) { participant_id }
                   searchParticipants(%1$s) {
-                    numberOfParticipants numberOfSpecimens numberOfFiles numberOfTherapyByDose
+                    numberOfParticipants numberOfSpecimens numberOfFiles numberOfTherapies numberOfTherapyByDose
                   }
                 }
                 """.formatted(TICKET_ARGS));
 
         JsonArray therapyRows = data.getAsJsonArray("therapyOverview");
         Set<String> therapyParticipants = participants(therapyRows);
-        assertEquals(91, therapyRows.size());
+        assertEquals(92, therapyRows.size());
         assertEquals(33, therapyParticipants.size());
         assertEquals(therapyParticipants, participants(data.getAsJsonArray("participantOverview")),
                 "Participants tab must contain exactly the therapy tab participants");
@@ -65,7 +67,62 @@ class TherapyAcceptanceIntegrationTest {
         assertEquals(33, counts.get("numberOfParticipants").getAsInt());
         assertEquals(343, counts.get("numberOfSpecimens").getAsInt());
         assertEquals(65, counts.get("numberOfFiles").getAsInt());
-        assertEquals(91, counts.get("numberOfTherapyByDose").getAsInt());
+        assertEquals(2, counts.get("numberOfTherapies").getAsInt());
+        assertEquals(92, counts.get("numberOfTherapyByDose").getAsInt());
+    }
+
+    @Test
+    void dashboardChartsUseTheSameTherapyMatchedParticipantsAsTheTabs() throws Exception {
+        JsonObject search = query("""
+                {
+                  searchParticipants(%s) {
+                    participantCountBySex { group subjects }
+                    diagnosesAndStageOfDiseases { program caseSize }
+                    timepointsAndBiospecimensTypes { program caseSize }
+                    dataFileCountByDataFileType { group subjects }
+                  }
+                }
+                """.formatted(TICKET_ARGS)).getAsJsonObject("searchParticipants");
+
+        JsonArray sex = search.getAsJsonArray("participantCountBySex");
+        Map<String, Integer> sexCounts = StreamSupport.stream(sex.spliterator(), false)
+                .map(JsonElement::getAsJsonObject)
+                .collect(Collectors.toMap(bucket -> bucket.get("group").getAsString(),
+                        bucket -> bucket.get("subjects").getAsInt()));
+        assertEquals(Map.of("Male", 17, "Female", 16), sexCounts);
+        assertEquals(33, sum(search.getAsJsonArray("diagnosesAndStageOfDiseases"), "caseSize"));
+        assertEquals(343, sum(search.getAsJsonArray("timepointsAndBiospecimensTypes"), "caseSize"));
+        assertEquals(65, sum(search.getAsJsonArray("dataFileCountByDataFileType"), "subjects"));
+    }
+
+    @Test
+    void wrongTherapyResponseDoesNotPopulateDashboardCharts() throws Exception {
+        String participantFilters = "participant_id: [\"MSB-00902\"] " + TICKET_ARGS;
+        JsonObject data = query("""
+                {
+                  therapyOverview(%1$s first: 100) { participant_id }
+                  participantOverview(%1$s first: 100) { participant_id }
+                  biospecimenOverview(%1$s first: 100) { participant_id }
+                  searchParticipants(%1$s) {
+                    numberOfParticipants numberOfSpecimens numberOfFiles
+                    participantCountBySex { group subjects }
+                    diagnosesAndStageOfDiseases { program caseSize }
+                    timepointsAndBiospecimensTypes { program caseSize }
+                    dataFileCountByDataFileType { group subjects }
+                  }
+                }
+                """.formatted(participantFilters));
+        assertEquals(0, data.getAsJsonArray("therapyOverview").size());
+        assertEquals(0, data.getAsJsonArray("participantOverview").size());
+        assertEquals(0, data.getAsJsonArray("biospecimenOverview").size());
+        JsonObject search = data.getAsJsonObject("searchParticipants");
+        assertEquals(0, search.get("numberOfParticipants").getAsInt());
+        assertEquals(0, search.get("numberOfSpecimens").getAsInt());
+        assertEquals(0, search.get("numberOfFiles").getAsInt());
+        assertEquals(0, search.getAsJsonArray("participantCountBySex").size());
+        assertEquals(0, search.getAsJsonArray("diagnosesAndStageOfDiseases").size());
+        assertEquals(0, search.getAsJsonArray("timepointsAndBiospecimensTypes").size());
+        assertEquals(0, search.getAsJsonArray("dataFileCountByDataFileType").size());
     }
 
     @Test
@@ -85,6 +142,67 @@ class TherapyAcceptanceIntegrationTest {
         int sourceRecords = StreamSupport.stream(rows.spliterator(), false)
                 .mapToInt(row -> row.getAsJsonObject().get("dose_records").getAsInt()).sum();
         assertEquals(6, sourceRecords, "dose_records keeps the merged source-record count");
+    }
+
+    @Test
+    void uniqueTherapyCountCountsOrderInsensitiveCombinations() throws Exception {
+        JsonObject study = query("""
+                { searchParticipants(study_short_name: ["CMB"]) { numberOfTherapies } }
+                """).getAsJsonObject("searchParticipants");
+        assertEquals(238, study.get("numberOfTherapies").getAsInt());
+
+        JsonObject bortezomib = query("""
+                { searchParticipants(therapy_name: ["Bortezomib"]) { numberOfTherapies } }
+                """).getAsJsonObject("searchParticipants");
+        assertEquals(4, bortezomib.get("numberOfTherapies").getAsInt());
+    }
+
+    @Test
+    void courseNumbersSortNumericallyAndRemainOrderedAcrossPages() throws Exception {
+        JsonArray allRows = query("""
+                { therapyOverview(order_by: "course_number", sort_direction: "ASC", first: 10000) {
+                    course_number
+                  } }
+                """).getAsJsonArray("therapyOverview");
+        List<String> allCourses = values(allRows, "course_number");
+        List<Double> numericCourses = allCourses.stream().map(TherapyAcceptanceIntegrationTest::numericValue)
+                .filter(java.util.Objects::nonNull).toList();
+        assertEquals(numericCourses.stream().sorted().toList(), numericCourses);
+        int courseTwo = firstIndexOfCourse(allCourses, 2.0);
+        int courseTwelve = firstIndexOfCourse(allCourses, 12.0);
+        assertNotEquals(-1, courseTwo);
+        assertNotEquals(-1, courseTwelve);
+        assertTrue(courseTwo < courseTwelve,
+                "Numeric course ordering should place course 2 before course 12");
+
+        JsonArray descendingRows = query("""
+                { therapyOverview(order_by: "course_number", sort_direction: "DESC", first: 10000) {
+                    course_number
+                  } }
+                """).getAsJsonArray("therapyOverview");
+        List<String> descendingCourses = values(descendingRows, "course_number");
+        List<Double> descendingNumericCourses = descendingCourses.stream()
+                .map(TherapyAcceptanceIntegrationTest::numericValue)
+                .filter(java.util.Objects::nonNull).toList();
+        assertEquals(descendingNumericCourses.stream().sorted(java.util.Comparator.reverseOrder()).toList(),
+                descendingNumericCourses);
+        int descendingCourseTwelve = firstIndexOfCourse(descendingCourses, 12.0);
+        int descendingCourseTwo = firstIndexOfCourse(descendingCourses, 2.0);
+        assertNotEquals(-1, descendingCourseTwelve);
+        assertNotEquals(-1, descendingCourseTwo);
+        assertTrue(descendingCourseTwelve < descendingCourseTwo,
+                "Numeric course ordering should place course 12 before course 2 descending");
+
+        List<String> pagedCourses = new ArrayList<>();
+        for (int offset = 0; offset < allCourses.size(); offset += 1000) {
+            JsonArray page = query("""
+                    { therapyOverview(order_by: "course_number", sort_direction: "ASC", first: 1000, offset: %d) {
+                        course_number
+                      } }
+                    """.formatted(offset)).getAsJsonArray("therapyOverview");
+            pagedCourses.addAll(values(page, "course_number"));
+        }
+        assertEquals(allCourses, pagedCourses, "Pagination must retain the numeric sort order");
     }
 
     @Test
@@ -143,6 +261,33 @@ class TherapyAcceptanceIntegrationTest {
         Set<String> ids = new HashSet<>();
         rows.forEach(row -> ids.add(row.getAsJsonObject().get("participant_id").getAsString()));
         return ids;
+    }
+
+    private List<String> values(JsonArray rows, String field) {
+        return StreamSupport.stream(rows.spliterator(), false)
+                .map(row -> row.getAsJsonObject().get(field).getAsString())
+                .toList();
+    }
+
+    private static Double numericValue(String value) {
+        try {
+            return Double.valueOf(value);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static int firstIndexOfCourse(List<String> courses, double target) {
+        for (int i = 0; i < courses.size(); i++) {
+            Double value = numericValue(courses.get(i));
+            if (value != null && Double.compare(value, target) == 0) return i;
+        }
+        return -1;
+    }
+
+    private static int sum(JsonArray rows, String countField) {
+        return StreamSupport.stream(rows.spliterator(), false)
+                .mapToInt(row -> row.getAsJsonObject().get(countField).getAsInt()).sum();
     }
 
     private JsonObject query(String graphql) throws Exception {
